@@ -77,7 +77,7 @@ class DashboarController extends Controller
             ->get()->keyBy('id_tipocombustible');
 
         $tot = ['contratado' => 0, 'periodo' => 0, 'dinero_periodo' => 0,
-            'acumulado' => 0, 'dinero_acumulado' => 0, 'restante' => 0];
+            'acumulado' => 0, 'dinero_acumulado' => 0, 'restante' => 0, 'dinero_restante' => 0];
 
         foreach ($detalle as $f) {
             $p = $periodo[$f->id_combustible]   ?? null;
@@ -110,6 +110,7 @@ class DashboarController extends Controller
             $tot['acumulado']        += $f->consumo_acum;
             $tot['dinero_acumulado'] += $f->dinero_acum;
             $tot['restante']         += $f->restante;
+            $tot['dinero_restante']  += $f->dinero_restante ?? 0;
         }
 
         $hoy = Carbon::now('America/El_Salvador')->toDateString();

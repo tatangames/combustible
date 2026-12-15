@@ -3,6 +3,13 @@
 @section('content-admin-css')
     <link href="{{ asset('css/adminlte.min.css') }}" type="text/css" rel="stylesheet" />
     <link href="{{ asset('css/toastr.min.css') }}" type="text/css" rel="stylesheet" />
+    <style>
+        .fila-totales > [class*="col-"] { padding-left: 5px; padding-right: 5px; }
+        .fila-totales .info-box { min-height: 0; padding: .4rem .6rem; margin-bottom: .6rem; }
+        .fila-totales .info-box-content { padding: 0; }
+        .fila-totales .info-box-text { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .fila-totales .info-box-number { font-size: .95rem; margin-top: .15rem; }
+    </style>
 @stop
 
 <section class="content-header">
@@ -61,35 +68,41 @@
                 </div>
             </div>
 
-            <div class="row">
-                <div class="col-md">
+            <div class="row fila-totales">
+                <div class="col-lg-2 col-md-4 col-6">
                     <div class="info-box"><div class="info-box-content">
-                            <span class="info-box-text">Contratado (gal)</span>
+                            <span class="info-box-text" title="Contratado (gal)">Contratado (gal)</span>
                             <span class="info-box-number" id="t-contratado"></span>
                         </div></div>
                 </div>
-                <div class="col-md">
+                <div class="col-lg-2 col-md-4 col-6">
                     <div class="info-box"><div class="info-box-content">
-                            <span class="info-box-text">Consumo período (gal)</span>
+                            <span class="info-box-text" title="Consumo período (gal)">Consumo período (gal)</span>
                             <span class="info-box-number" id="t-periodo"></span>
                         </div></div>
                 </div>
-                <div class="col-md">
+                <div class="col-lg-2 col-md-4 col-6">
                     <div class="info-box"><div class="info-box-content">
-                            <span class="info-box-text">Consumo acumulado (gal)</span>
+                            <span class="info-box-text" title="Consumo acumulado (gal)">Consumo acumulado (gal)</span>
                             <span class="info-box-number" id="t-acumulado"></span>
                         </div></div>
                 </div>
-                <div class="col-md">
+                <div class="col-lg-2 col-md-4 col-6">
                     <div class="info-box"><div class="info-box-content">
-                            <span class="info-box-text">Restante (gal)</span>
+                            <span class="info-box-text" title="Restante (gal)">Restante (gal)</span>
                             <span class="info-box-number" id="t-restante"></span>
                         </div></div>
                 </div>
-                <div class="col-md">
+                <div class="col-lg-2 col-md-4 col-6">
                     <div class="info-box"><div class="info-box-content">
-                            <span class="info-box-text">Dinero gastado (acum.)</span>
+                            <span class="info-box-text" title="Dinero gastado (acum.)">Dinero gastado (acum.)</span>
                             <span class="info-box-number" id="t-gastado"></span>
+                        </div></div>
+                </div>
+                <div class="col-lg-2 col-md-4 col-6">
+                    <div class="info-box"><div class="info-box-content">
+                            <span class="info-box-text" title="Restante $">Restante $</span>
+                            <span class="info-box-number" id="t-restante-dinero"></span>
                         </div></div>
                 </div>
             </div>
@@ -180,6 +193,7 @@
                     document.getElementById('t-acumulado').textContent  = formato(t.acumulado, 3);
                     document.getElementById('t-restante').textContent   = formato(t.restante, 3);
                     document.getElementById('t-gastado').textContent    = '$' + formato(t.dinero_acumulado, 2);
+                    document.getElementById('t-restante-dinero').textContent = '$' + formato(t.dinero_restante, 2);
 
                     var filas = '';
                     response.data.detalle.forEach(function(f){
