@@ -89,6 +89,18 @@ class DashboarController extends Controller
             $f->consumo_acum     = (float) ($a->galones ?? 0);
             $f->dinero_acum      = (float) ($a->dinero  ?? 0);
             $f->restante         = $f->contratado - $f->consumo_acum;   // puede ser negativo (se pasó)
+
+            // Último precio unitario facturado de este combustible dentro del contrato
+            $ultimoPrecio = DB::table('facturacion')
+                ->whereNotNull('id_distrito')
+                ->where('id_tipocombustible', $f->id_combustible)
+                ->whereBetween('fecha', [$inicioContrato, $rangoFin])
+                ->orderBy('fecha', 'DESC')
+                ->orderBy('id', 'DESC')
+                ->value('unitario');
+
+            $f->precio_ref       = $ultimoPrecio !== null ? (float) $ultimoPrecio : null;
+            $f->dinero_restante  = $f->precio_ref !== null ? round($f->restante * $f->precio_ref, 2) : null;
             $f->porcentaje       = $f->contratado > 0
                 ? round(($f->consumo_acum / $f->contratado) * 100, 2) : 0;
 

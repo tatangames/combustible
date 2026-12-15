@@ -108,6 +108,7 @@
                                     <th>Consumo acumulado</th>
                                     <th>$ acumulado</th>
                                     <th>Restante</th>
+                                    <th>Restante $</th>
                                     <th>% Uso</th>
                                 </tr>
                                 </thead>
@@ -194,6 +195,9 @@
                             '<td>' + formato(f.consumo_acum, 3) + '</td>' +
                             '<td>$' + formato(f.dinero_acum, 2) + '</td>' +
                             '<td' + rojo + '>' + formato(f.restante, 3) + '</td>' +
+                            (f.dinero_restante === null
+                                ? '<td>-</td>'
+                                : '<td' + rojo + ' title="Precio ref.: $' + formato(f.precio_ref, 2) + '">$' + formato(f.dinero_restante, 2) + '</td>') +
                             '<td><span class="badge ' + color + '">' + f.porcentaje + '%</span></td>' +
                             '</tr>';
                     });
