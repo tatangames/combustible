@@ -8,7 +8,14 @@
         .fila-totales .info-box { min-height: 0; padding: .4rem .6rem; margin-bottom: .6rem; }
         .fila-totales .info-box-content { padding: 0; }
         .fila-totales .info-box-text { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .fila-totales .info-box-number { font-size: .95rem; margin-top: .15rem; }
+        .fila-totales .info-box-number { font-size: 1.05rem; margin-top: .15rem; }
+        .fila-totales .info-box-icon { width: 46px; font-size: 1.1rem; margin-right: .6rem; }
+        .fila-totales .info-box-content { justify-content: center; }
+        #tabla-detalle td, .tabla-consumo th { white-space: nowrap; vertical-align: middle; }
+        .tabla-consumo td.num, .tabla-consumo th.num { text-align: right; }
+        .tabla-consumo .grupo-gal { background: #f4f6f9; }
+        .tabla-consumo .grupo-din { background: #eef7ee; }
+        .tabla-consumo tfoot td { font-weight: bold; background: #f8f9fa; }
     </style>
 @stop
 
@@ -68,42 +75,82 @@
                 </div>
             </div>
 
+            <!-- Galones -->
             <div class="row fila-totales">
-                <div class="col-lg-2 col-md-4 col-6">
-                    <div class="info-box"><div class="info-box-content">
+                <div class="col-lg-3 col-6">
+                    <div class="info-box"><span class="info-box-icon bg-secondary elevation-1"><i class="fas fa-gas-pump"></i></span>
+                        <div class="info-box-content">
                             <span class="info-box-text" title="Contratado (gal)">Contratado (gal)</span>
                             <span class="info-box-number" id="t-contratado"></span>
                         </div></div>
                 </div>
-                <div class="col-lg-2 col-md-4 col-6">
-                    <div class="info-box"><div class="info-box-content">
+                <div class="col-lg-3 col-6">
+                    <div class="info-box"><span class="info-box-icon bg-info elevation-1"><i class="fas fa-calendar-alt"></i></span>
+                        <div class="info-box-content">
                             <span class="info-box-text" title="Consumo período (gal)">Consumo período (gal)</span>
                             <span class="info-box-number" id="t-periodo"></span>
                         </div></div>
                 </div>
-                <div class="col-lg-2 col-md-4 col-6">
-                    <div class="info-box"><div class="info-box-content">
+                <div class="col-lg-3 col-6">
+                    <div class="info-box"><span class="info-box-icon bg-warning elevation-1"><i class="fas fa-chart-line"></i></span>
+                        <div class="info-box-content">
                             <span class="info-box-text" title="Consumo acumulado (gal)">Consumo acumulado (gal)</span>
                             <span class="info-box-number" id="t-acumulado"></span>
                         </div></div>
                 </div>
-                <div class="col-lg-2 col-md-4 col-6">
-                    <div class="info-box"><div class="info-box-content">
+                <div class="col-lg-3 col-6">
+                    <div class="info-box"><span class="info-box-icon bg-success elevation-1"><i class="fas fa-battery-half"></i></span>
+                        <div class="info-box-content">
                             <span class="info-box-text" title="Restante (gal)">Restante (gal)</span>
                             <span class="info-box-number" id="t-restante"></span>
                         </div></div>
                 </div>
-                <div class="col-lg-2 col-md-4 col-6">
-                    <div class="info-box"><div class="info-box-content">
-                            <span class="info-box-text" title="Dinero gastado (acum.)">Dinero gastado (acum.)</span>
+            </div>
+
+            <!-- Dinero -->
+            <div class="row fila-totales">
+                <div class="col-lg-3 col-6">
+                    <div class="info-box"><span class="info-box-icon bg-secondary elevation-1"><i class="fas fa-file-contract"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text" title="Monto contratado">Monto contratado</span>
+                            <span class="info-box-number" id="t-monto"></span>
+                        </div></div>
+                </div>
+                <div class="col-lg-3 col-6">
+                    <div class="info-box"><span class="info-box-icon bg-info elevation-1"><i class="fas fa-dollar-sign"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text" title="Gastado período">Gastado período</span>
+                            <span class="info-box-number" id="t-gastado-periodo"></span>
+                        </div></div>
+                </div>
+                <div class="col-lg-3 col-6">
+                    <div class="info-box"><span class="info-box-icon bg-warning elevation-1"><i class="fas fa-receipt"></i></span>
+                        <div class="info-box-content">
+                            <span class="info-box-text" title="Gastado acumulado">Gastado acumulado</span>
                             <span class="info-box-number" id="t-gastado"></span>
                         </div></div>
                 </div>
-                <div class="col-lg-2 col-md-4 col-6">
-                    <div class="info-box"><div class="info-box-content">
+                <div class="col-lg-3 col-6">
+                    <div class="info-box"><span class="info-box-icon bg-success elevation-1"><i class="fas fa-wallet"></i></span>
+                        <div class="info-box-content">
                             <span class="info-box-text" title="Restante $">Restante $</span>
                             <span class="info-box-number" id="t-restante-dinero"></span>
                         </div></div>
+                </div>
+            </div>
+
+            <!-- Avance del monto -->
+            <div class="row" id="fila-avance">
+                <div class="col-md-12">
+                    <div class="card"><div class="card-body py-2">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span><b>Ejecución del monto</b></span>
+                            <span id="t-avance-texto"></span>
+                        </div>
+                        <div class="progress" style="height: 14px;">
+                            <div class="progress-bar" id="t-avance-barra" role="progressbar" style="width:0%"></div>
+                        </div>
+                    </div></div>
                 </div>
             </div>
 
@@ -111,21 +158,27 @@
                 <div class="col-md-12">
                     <div class="card">
                         <div class="card-body table-responsive p-0">
-                            <table class="table table-bordered table-hover">
+                            <table class="table table-bordered table-hover table-sm tabla-consumo mb-0">
                                 <thead>
                                 <tr>
-                                    <th>Combustible</th>
-                                    <th>Contratado</th>
-                                    <th>Consumo período</th>
-                                    <th>$ período</th>
-                                    <th>Consumo acumulado</th>
-                                    <th>$ acumulado</th>
-                                    <th>Restante</th>
-                                    <th>Restante $</th>
-                                    <th>% Uso</th>
+                                    <th rowspan="2" class="align-middle">Combustible</th>
+                                    <th colspan="4" class="text-center grupo-gal">Galones</th>
+                                    <th colspan="4" class="text-center grupo-din">Dinero ($)</th>
+                                    <th rowspan="2" class="align-middle text-center">% Uso<br><small>gal / $</small></th>
+                                </tr>
+                                <tr>
+                                    <th class="num grupo-gal">Contratado</th>
+                                    <th class="num grupo-gal">Período</th>
+                                    <th class="num grupo-gal">Acumulado</th>
+                                    <th class="num grupo-gal">Restante</th>
+                                    <th class="num grupo-din">Contratado</th>
+                                    <th class="num grupo-din">Período</th>
+                                    <th class="num grupo-din">Acumulado</th>
+                                    <th class="num grupo-din">Restante</th>
                                 </tr>
                                 </thead>
                                 <tbody id="tabla-detalle"></tbody>
+                                <tfoot id="tabla-totales"></tfoot>
                             </table>
                         </div>
                     </div>
@@ -151,6 +204,15 @@
                 minimumFractionDigits: decimales,
                 maximumFractionDigits: decimales
             });
+        }
+
+        function dinero(n){
+            n = Number(n);
+            return (n < 0 ? '-$' : '$') + formato(Math.abs(n), 2);
+        }
+
+        function colorPct(p){
+            return p >= 90 ? 'badge-danger' : (p >= 70 ? 'badge-warning' : 'badge-success');
         }
 
         function cargarContrato(){
@@ -192,29 +254,73 @@
                     document.getElementById('t-periodo').textContent    = formato(t.periodo, 3);
                     document.getElementById('t-acumulado').textContent  = formato(t.acumulado, 3);
                     document.getElementById('t-restante').textContent   = formato(t.restante, 3);
-                    document.getElementById('t-gastado').textContent    = '$' + formato(t.dinero_acumulado, 2);
-                    document.getElementById('t-restante-dinero').textContent = '$' + formato(t.dinero_restante, 2);
+                    document.getElementById('t-monto').textContent      = t.monto_contratado > 0 ? dinero(t.monto_contratado) : '-';
+                    document.getElementById('t-gastado-periodo').textContent = dinero(t.dinero_periodo);
+                    document.getElementById('t-gastado').textContent    = dinero(t.dinero_acumulado);
+                    document.getElementById('t-restante-dinero').textContent = dinero(t.dinero_restante);
+
+                    // Barra de ejecución del monto
+                    var filaAvance = document.getElementById('fila-avance');
+                    if(t.monto_contratado > 0){
+                        var pct = t.porcentaje_dinero;
+                        var barra = document.getElementById('t-avance-barra');
+                        barra.style.width = Math.min(pct, 100) + '%';
+                        barra.className = 'progress-bar ' + colorPct(pct).replace('badge-', 'bg-');
+                        document.getElementById('t-avance-texto').textContent =
+                            dinero(t.dinero_acumulado) + ' de ' + dinero(t.monto_contratado) + ' (' + pct + '%)';
+                        filaAvance.style.display = '';
+                    }else{
+                        filaAvance.style.display = 'none';
+                    }
 
                     var filas = '';
                     response.data.detalle.forEach(function(f){
-                        var color = f.porcentaje >= 90 ? 'badge-danger'
-                            : (f.porcentaje >= 70 ? 'badge-warning' : 'badge-success');
-                        var rojo = f.restante < 0 ? ' class="text-danger font-weight-bold"' : '';
+                        var rojoGal = f.restante < 0 ? ' text-danger font-weight-bold' : '';
+                        var rojoDin = (f.dinero_restante !== null && f.dinero_restante < 0) ? ' text-danger font-weight-bold' : '';
+
+                        var celdaRestanteDin;
+                        if(f.dinero_restante === null){
+                            celdaRestanteDin = '<td class="num">-</td>';
+                        }else if(f.tiene_monto){
+                            celdaRestanteDin = '<td class="num' + rojoDin + '">' + dinero(f.dinero_restante) + '</td>';
+                        }else{
+                            // Sin monto registrado: estimado con último precio
+                            celdaRestanteDin = '<td class="num text-muted' + rojoDin + '" title="Estimado con precio ref.: $' +
+                                formato(f.precio_ref, 2) + '">~' + dinero(f.dinero_restante) + '</td>';
+                        }
+
+                        var badgeDin = f.porcentaje_dinero === null
+                            ? '<span class="badge badge-light">-</span>'
+                            : '<span class="badge ' + colorPct(f.porcentaje_dinero) + '">' + f.porcentaje_dinero + '%</span>';
 
                         filas += '<tr>' +
-                            '<td>' + f.combustible + '</td>' +
-                            '<td>' + formato(f.contratado, 3) + ' ' + f.unidad + '</td>' +
-                            '<td>' + formato(f.consumo_periodo, 3) + '</td>' +
-                            '<td>$' + formato(f.dinero_periodo, 2) + '</td>' +
-                            '<td>' + formato(f.consumo_acum, 3) + '</td>' +
-                            '<td>$' + formato(f.dinero_acum, 2) + '</td>' +
-                            '<td' + rojo + '>' + formato(f.restante, 3) + '</td>' +
-                            (f.dinero_restante === null
-                                ? '<td>-</td>'
-                                : '<td' + rojo + ' title="Precio ref.: $' + formato(f.precio_ref, 2) + '">$' + formato(f.dinero_restante, 2) + '</td>') +
-                            '<td><span class="badge ' + color + '">' + f.porcentaje + '%</span></td>' +
+                            '<td><b>' + f.combustible + '</b></td>' +
+                            '<td class="num">' + formato(f.contratado, 3) + '</td>' +
+                            '<td class="num">' + formato(f.consumo_periodo, 3) + '</td>' +
+                            '<td class="num">' + formato(f.consumo_acum, 3) + '</td>' +
+                            '<td class="num' + rojoGal + '">' + formato(f.restante, 3) + '</td>' +
+                            '<td class="num">' + (f.tiene_monto ? dinero(f.monto_contratado) : '-') + '</td>' +
+                            '<td class="num">' + dinero(f.dinero_periodo) + '</td>' +
+                            '<td class="num">' + dinero(f.dinero_acum) + '</td>' +
+                            celdaRestanteDin +
+                            '<td class="text-center"><span class="badge ' + colorPct(f.porcentaje) + '">' + f.porcentaje + '%</span> ' + badgeDin + '</td>' +
                             '</tr>';
                     });
+
+                    var pctGalTot = t.contratado > 0 ? Math.round((t.acumulado / t.contratado) * 10000) / 100 : 0;
+                    document.getElementById('tabla-totales').innerHTML = '<tr>' +
+                        '<td>TOTAL</td>' +
+                        '<td class="num">' + formato(t.contratado, 3) + '</td>' +
+                        '<td class="num">' + formato(t.periodo, 3) + '</td>' +
+                        '<td class="num">' + formato(t.acumulado, 3) + '</td>' +
+                        '<td class="num">' + formato(t.restante, 3) + '</td>' +
+                        '<td class="num">' + (t.monto_contratado > 0 ? dinero(t.monto_contratado) : '-') + '</td>' +
+                        '<td class="num">' + dinero(t.dinero_periodo) + '</td>' +
+                        '<td class="num">' + dinero(t.dinero_acumulado) + '</td>' +
+                        '<td class="num">' + dinero(t.dinero_restante) + '</td>' +
+                        '<td class="text-center"><span class="badge ' + colorPct(pctGalTot) + '">' + pctGalTot + '%</span> ' +
+                        (t.monto_contratado > 0 ? '<span class="badge ' + colorPct(t.porcentaje_dinero) + '">' + t.porcentaje_dinero + '%</span>' : '') +
+                        '</td></tr>';
 
                     document.getElementById('tabla-detalle').innerHTML = filas;
                     document.getElementById('contenedor-info').style.display = 'block';

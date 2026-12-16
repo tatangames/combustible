@@ -22,6 +22,7 @@ class CreateContratosDetalleTable extends Migration
 
             $table->string('codigo', 50)->nullable();
             $table->decimal('cantidad', 11, 4);
+            $table->decimal('monto', 12, 2)->default(0);
 
             $table->foreign('id_contratos')->references('id')->on('contratos');
             $table->foreign('id_distrito')->references('id')->on('distritos');

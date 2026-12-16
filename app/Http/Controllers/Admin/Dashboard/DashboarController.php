@@ -52,7 +52,7 @@ class DashboarController extends Controller
             ->join('unidad_medida as um', 'um.id', '=', 'cd.id_unidad')
             ->where('cd.id_contratos', $contrato->id)
             ->groupBy('cd.id_combustible', 'tc.nombre', 'um.nombre')
-            ->selectRaw('cd.id_combustible, tc.nombre as combustible, um.nombre as unidad, SUM(cd.cantidad) as contratado')
+            ->selectRaw('cd.id_combustible, tc.nombre as combustible, um.nombre as unidad, SUM(cd.cantidad) as contratado, SUM(cd.monto) as monto_contratado')
             ->orderBy('cd.id_combustible')
             ->get();
 
@@ -76,8 +76,9 @@ class DashboarController extends Controller
                      CAST(SUM(ROUND(cantidad * unitario, 2)) AS DECIMAL(18,2)) as dinero')
             ->get()->keyBy('id_tipocombustible');
 
-        $tot = ['contratado' => 0, 'periodo' => 0, 'dinero_periodo' => 0,
-            'acumulado' => 0, 'dinero_acumulado' => 0, 'restante' => 0, 'dinero_restante' => 0];
+        $tot = ['contratado' => 0, 'monto_contratado' => 0, 'periodo' => 0, 'dinero_periodo' => 0,
+            'acumulado' => 0, 'dinero_acumulado' => 0, 'restante' => 0, 'dinero_restante' => 0,
+            'porcentaje_dinero' => 0];
 
         foreach ($detalle as $f) {
             $p = $periodo[$f->id_combustible]   ?? null;
@@ -100,11 +101,24 @@ class DashboarController extends Controller
                 ->value('unitario');
 
             $f->precio_ref       = $ultimoPrecio !== null ? (float) $ultimoPrecio : null;
-            $f->dinero_restante  = $f->precio_ref !== null ? round($f->restante * $f->precio_ref, 2) : null;
+            $f->monto_contratado = (float) ($f->monto_contratado ?? 0);
+
+            // Si el contrato tiene monto registrado, el restante $ es exacto (monto - gastado);
+            // si no, se estima con el último precio facturado.
+            $f->tiene_monto = $f->monto_contratado > 0;
+            if ($f->tiene_monto) {
+                $f->dinero_restante = round($f->monto_contratado - $f->dinero_acum, 2);
+            } else {
+                $f->dinero_restante = $f->precio_ref !== null ? round($f->restante * $f->precio_ref, 2) : null;
+            }
+
             $f->porcentaje       = $f->contratado > 0
                 ? round(($f->consumo_acum / $f->contratado) * 100, 2) : 0;
+            $f->porcentaje_dinero = $f->tiene_monto
+                ? round(($f->dinero_acum / $f->monto_contratado) * 100, 2) : null;
 
             $tot['contratado']       += $f->contratado;
+            $tot['monto_contratado'] += $f->monto_contratado;
             $tot['periodo']          += $f->consumo_periodo;
             $tot['dinero_periodo']   += $f->dinero_periodo;
             $tot['acumulado']        += $f->consumo_acum;
@@ -112,6 +126,9 @@ class DashboarController extends Controller
             $tot['restante']         += $f->restante;
             $tot['dinero_restante']  += $f->dinero_restante ?? 0;
         }
+
+        $tot['porcentaje_dinero'] = $tot['monto_contratado'] > 0
+            ? round(($tot['dinero_acumulado'] / $tot['monto_contratado']) * 100, 2) : 0;
 
         $hoy = Carbon::now('America/El_Salvador')->toDateString();
 
