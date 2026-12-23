@@ -1,93 +1,76 @@
-<section class="content">
-    <div class="container-fluid">
-        <div class="row">
-            <div class="col-12">
-                <div class="card">
-                    <div class="card-body">
-                        <table id="tabla" class="table table-bordered table-striped">
-                            <thead>
-                            <tr>
-                                <th style="width: 15%">Proveedor </th>
-                                <th style="width: 25%">Proceso Ref.</th>
-                                <th style="width: 30%">Nombre Proceso</th>
-                                <th style="width: 20%">Fecha Desde</th>
-                                <th style="width: 20%">Fecha Hasta</th>
-                                <th style="width: 16%">Opciones</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-
-                            @foreach($listado as $dato)
-                                <tr>
-                                    <td>{{ $dato->proveedor }}</td>
-                                    <td>{{ $dato->proceso_ref }}</td>
-                                    <td>{{ $dato->nombre_proceso }}</td>
-                                    <td>{{ $dato->fechaDesdeFormat }}</td>
-                                    <td>{{ $dato->fechaHastaFormat }}</td>
-                                    <td>
-                                        <button type="button" class="btn btn-success btn-xs" onclick="infoEditar({{ $dato->id }})">
-                                            <i class="fas fa-eye" title="Editar"></i>&nbsp; Editar
-                                        </button>
-
-                                        <button type="button" style="margin: 5px" class="btn btn-info btn-xs" onclick="infoDetalle({{ $dato->id }})">
-                                            <i class="fas fa-eye" title="Detalle"></i>&nbsp; Detalle
-                                        </button>
-                                    </td>
-
-                                </tr>
-                            @endforeach
-
-                            </tbody>
-                        </table>
+<table id="tabla" class="table table-bordered table-striped tabla-admin mb-0">
+    <thead>
+    <tr>
+        <th>Contrato</th>
+        <th style="width: 210px">Proveedor</th>
+        <th style="width: 170px">Vigencia</th>
+        <th style="width: 150px">Galones</th>
+        <th style="width: 140px">Monto</th>
+        <th style="width: 230px">Opciones</th>
+    </tr>
+    </thead>
+    <tbody>
+    @foreach($listado as $dato)
+        <tr>
+            <td data-order="{{ $dato->proceso_ref }}">
+                <div class="celda-icono">
+                    <span class="icono-circulo"><i class="fas fa-file-contract"></i></span>
+                    <div>
+                        <span class="celda-nombre">{{ $dato->proceso_ref }}</span>
+                        @if($dato->vigente)
+                            <span class="badge badge-pill badge-primary ml-1" title="Las nuevas facturas se verifican contra este contrato">
+                                <i class="fas fa-check-circle mr-1"></i>Para facturas
+                            </span>
+                        @endif
+                        @if($dato->aumentos > 0)
+                            <span class="badge badge-pill badge-warning ml-1" title="Aumentos registrados">
+                                <i class="fas fa-arrow-up mr-1"></i>{{ $dato->aumentos }}
+                            </span>
+                        @endif
+                        <div class="texto-secundario">{{ $dato->nombre_proceso }}</div>
+                        @if($dato->orden_compra)
+                            <div class="texto-secundario">Orden de compra: {{ $dato->orden_compra }}</div>
+                        @endif
                     </div>
                 </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-
-<script>
-    $(function () {
-        $("#tabla").DataTable({
-            "paging": true,
-            "lengthChange": true,
-            "order": [[0, 'asc']],
-            "searching": true,
-            "ordering": true,
-            "info": true,
-            "autoWidth": false,
-            "pagingType": "full_numbers",
-            "lengthMenu": [[10, 25, 50, 100, 150, -1], [10, 25, 50, 100, 150, "Todo"]],
-            "language": {
-
-                "sProcessing": "Procesando...",
-                "sLengthMenu": "Mostrar _MENU_ registros",
-                "sZeroRecords": "No se encontraron resultados",
-                "sEmptyTable": "Ningún dato disponible en esta tabla",
-                "sInfo": "Mostrando registros del _START_ al _END_ de un total de _TOTAL_ registros",
-                "sInfoEmpty": "Mostrando registros del 0 al 0 de un total de 0 registros",
-                "sInfoFiltered": "(filtrado de un total de _MAX_ registros)",
-                "sInfoPostFix": "",
-                "sSearch": "Buscar:",
-                "sUrl": "",
-                "sInfoThousands": ",",
-                "sLoadingRecords": "Cargando...",
-                "oPaginate": {
-                    "sFirst": "Primero",
-                    "sLast": "Último",
-                    "sNext": "Siguiente",
-                    "sPrevious": "Anterior"
-                },
-                "oAria": {
-                    "sSortAscending": ": Activar para ordenar la columna de manera ascendente",
-                    "sSortDescending": ": Activar para ordenar la columna de manera descendente"
-                }
-
-            },
-            "responsive": true, "lengthChange": true, "autoWidth": false,
-        });
-    });
-
-
-</script>
+            </td>
+            <td>{{ $dato->proveedor }}</td>
+            <td data-order="{{ $dato->fecha_desde }}">
+                <div class="text-nowrap">{{ $dato->fechaDesdeFormat }}</div>
+                <div class="text-nowrap texto-secundario">al {{ $dato->fechaHastaFormat }}</div>
+                @if($dato->enVigencia)
+                    <span class="badge badge-success mt-1">En vigencia</span>
+                @elseif($dato->vencido)
+                    <span class="badge badge-secondary mt-1">Finalizado</span>
+                @else
+                    <span class="badge badge-info mt-1">Por iniciar</span>
+                @endif
+            </td>
+            <td data-order="{{ $dato->galones }}" class="text-nowrap">
+                {{ number_format($dato->galones, 2) }}
+                <div class="texto-secundario">{{ $dato->lineas }} {{ $dato->lineas === 1 ? 'línea' : 'líneas' }}</div>
+            </td>
+            <td data-order="{{ $dato->monto }}" class="text-nowrap">
+                @if($dato->monto > 0)
+                    ${{ number_format($dato->monto, 2) }}
+                @else
+                    <span class="text-muted">Sin monto</span>
+                @endif
+            </td>
+            <td class="text-nowrap">
+                <button type="button" class="btn btn-info btn-tabla" onclick="infoDetalle({{ $dato->id }})" title="Ver distritos, combustibles y aumentos">
+                    <i class="fas fa-list-ul mr-1"></i> Detalle
+                </button>
+                <button type="button" class="btn btn-primary btn-tabla" onclick="infoEditar({{ $dato->id }})" title="Editar el contrato">
+                    <i class="fas fa-pencil-alt mr-1"></i> Editar
+                </button>
+                @if($dato->lineas === 0)
+                    <button type="button" class="btn btn-danger btn-tabla" onclick="modalBorrar({{ $dato->id }}, @js($dato->proceso_ref))" title="Eliminar el contrato">
+                        <i class="fas fa-trash-alt mr-1"></i> Eliminar
+                    </button>
+                @endif
+            </td>
+        </tr>
+    @endforeach
+    </tbody>
+</table>

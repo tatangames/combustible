@@ -1,88 +1,38 @@
-<section class="content">
-    <div class="container-fluid">
-        <div class="row">
-            <div class="col-12">
-                <div class="card">
-                    <!-- /.card-header -->
-                    <div class="card-body">
-                        <table id="tabla" class="table table-bordered table-striped">
-                            <thead>
-                            <tr>
-                                <th>ID</th>
-                                <th>Rol</th>
-                                <th>Opciones</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-
-                            @foreach($roles as $key => $value)
-                                <tr>
-                                    <td>{{ $key }}</td>
-                                    <td>{{ $value }}</td>
-
-                                    <td>
-                                        <button type="button" class="btn btn-primary btn-xs" onclick="verInformacion({{ $key }})">
-                                            <i class="fas fa-pencil-alt" title="Editar"></i>&nbsp; Editar
-                                        </button>
-
-                                        <button type="button" class="btn btn-danger btn-xs" onclick="modalBorrar({{ $key }})">
-                                            <i class="fas fa-trash-alt" title="Eliminar"></i>&nbsp; Eliminación Global
-                                        </button>
-                                    </td>
-                                </tr>
-                            @endforeach
-
-                            </tbody>
-
-                        </table>
-                    </div>
+<table id="tabla" class="table table-bordered table-striped tabla-admin mb-0">
+    <thead>
+    <tr>
+        <th style="width: 90px">ID</th>
+        <th>Rol</th>
+        <th style="width: 160px">Permisos</th>
+        <th style="width: 160px">Usuarios</th>
+        <th style="width: 180px">Opciones</th>
+    </tr>
+    </thead>
+    <tbody>
+    @foreach($roles as $rol)
+        <tr>
+            <td>{{ $rol->id }}</td>
+            <td data-order="{{ $rol->name }}">
+                <div class="celda-icono">
+                    <span class="icono-circulo"><i class="fas fa-user-shield"></i></span>
+                    <span class="celda-nombre capital">{{ $rol->name }}</span>
                 </div>
-            </div>
-        </div>
-    </div>
-</section>
-
-
-<script>
-    $(function () {
-        $("#tabla").DataTable({
-            "paging": true,
-            "lengthChange": true,
-            "searching": true,
-            "ordering": true,
-            "info": true,
-            "autoWidth": false,
-            "pagingType": "full_numbers",
-            "lengthMenu": [[10, 25, 50, 100, 150, -1], [10, 25, 50, 100, 150, "Todo"]],
-            "language": {
-
-                "sProcessing": "Procesando...",
-                "sLengthMenu": "Mostrar _MENU_ registros",
-                "sZeroRecords": "No se encontraron resultados",
-                "sEmptyTable": "Ningún dato disponible en esta tabla",
-                "sInfo": "Mostrando registros del _START_ al _END_ de un total de _TOTAL_ registros",
-                "sInfoEmpty": "Mostrando registros del 0 al 0 de un total de 0 registros",
-                "sInfoFiltered": "(filtrado de un total de _MAX_ registros)",
-                "sInfoPostFix": "",
-                "sSearch": "Buscar:",
-                "sUrl": "",
-                "sInfoThousands": ",",
-                "sLoadingRecords": "Cargando...",
-                "oPaginate": {
-                    "sFirst": "Primero",
-                    "sLast": "Último",
-                    "sNext": "Siguiente",
-                    "sPrevious": "Anterior"
-                },
-                "oAria": {
-                    "sSortAscending": ": Activar para ordenar la columna de manera ascendente",
-                    "sSortDescending": ": Activar para ordenar la columna de manera descendente"
-                }
-
-            },
-            "responsive": true, "lengthChange": true, "autoWidth": false,
-        });
-    });
-
-
-</script>
+            </td>
+            <td data-order="{{ $rol->permissions_count }}">
+                <span class="badge badge-pill conteo"><i class="fas fa-key mr-1"></i>{{ $rol->permissions_count }}</span>
+            </td>
+            <td data-order="{{ $rol->users_count }}">
+                <span class="badge badge-pill conteo"><i class="fas fa-users mr-1"></i>{{ $rol->users_count }}</span>
+            </td>
+            <td class="text-nowrap">
+                <button type="button" class="btn btn-primary btn-tabla" onclick="verInformacion({{ $rol->id }})" title="Ver y editar los permisos de este rol">
+                    <i class="fas fa-pencil-alt mr-1"></i> Editar
+                </button>
+                <button type="button" class="btn btn-danger btn-tabla" onclick="modalBorrar({{ $rol->id }}, @js($rol->name), {{ $rol->users_count }})" title="Eliminar el rol">
+                    <i class="fas fa-trash-alt mr-1"></i> Eliminar
+                </button>
+            </td>
+        </tr>
+    @endforeach
+    </tbody>
+</table>

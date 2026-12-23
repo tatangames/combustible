@@ -38,4 +38,21 @@ class PerfilController extends Controller
 
         return ['success' => 1];
     }
+
+    /** Cambiar el correo propio (sirve para recuperar la contraseña). Vacío lo quita. */
+    public function editarCorreo(Request $request){
+        $usuario = auth()->user();
+        $email = mb_strtolower(trim((string) $request->email));
+
+        if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 150)) {
+            return ['success' => 0];
+        }
+        if ($email !== '' && Usuario::where('email', $email)->where('id', '!=', $usuario->id)->exists()) {
+            return ['success' => 2];
+        }
+
+        Usuario::where('id', $usuario->id)->update(['email' => $email === '' ? null : $email]);
+
+        return ['success' => 1, 'email' => $email];
+    }
 }

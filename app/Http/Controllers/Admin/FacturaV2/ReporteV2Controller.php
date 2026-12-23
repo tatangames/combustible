@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin\FacturaV2;
 
 use App\Exports\ReporteEquipoExcel;
+use App\Exports\ReporteEquiposFechaExcel;
 use App\Exports\ReporteFacturaExcel;
 use App\Http\Controllers\Controller;
 use App\Models\Contratos;
@@ -61,22 +62,15 @@ class ReporteV2Controller extends Controller
 
 
 
-    public function reporteEquipoFechaPDF($desde, $hasta, $idequipo, $iddistrito, $idfondo, $idlugarllenado){
+    // Datos del Reporte de Equipos (los usan el PDF y el Excel)
+    private function datosReporteEquipos($desde, $hasta, $idequipo, $iddistrito, $idfondo, $idlugarllenado)
+    {
 
         $start = Carbon::parse($desde)->startOfDay();
         $end   = Carbon::parse($hasta)->endOfDay();
 
         $desdeFormat = date("d-m-Y", strtotime($desde));
         $hastaFormat = date("d-m-Y", strtotime($hasta));
-
-        $totalLinea         = 0;
-        $totalRegular       = 0;
-        $totalDiesel        = 0;
-        $totalEspecial      = 0;
-        $totalGalonRegular  = 0;
-        $totalGalonDiesel   = 0;
-        $totalGalonEspecial = 0;
-        $totalGalonesMixtos = 0;
 
         $boolEquipoTodos   = true;
         $boolDistritoTodos = true;
@@ -137,397 +131,343 @@ class ReporteV2Controller extends Controller
         // Columna Lugar de Llenado: visible solo cuando se elige TODOS
         $mostrarColumnaLugar = !$boolLugarTodos;
 
+        extract($this->calcularFilasReporte($arrayFactura));
+
+        // Texto del equipo cuando se filtra uno solo
+        $textoEquipo = '';
+        if ($boolEquipoTodos && ($infoEquipo = Equipo::find($idequipo))) {
+            $textoEquipo = 'Equipo: ' . $infoEquipo->nombre . ($infoEquipo->placa ? ' (' . $infoEquipo->placa . ')' : '');
+        }
+
+        $destacado = $textoEquipo;
+        $filtros   = $textoDistrito . ' · ' . $textoFondos . ' · ' . $textoLugar;
+        $periodo   = 'Del ' . $desdeFormat . ' al ' . $hastaFormat;
+
+        return compact('arrayFactura', 'resumen', 'totalGalones', 'totalMonto', 'totalFacturas', 'destacado', 'filtros',
+            'periodo', 'mostrarColumnaLugar');
+    }
+
+    // Completa cada fila (equipo, placa, producto, lugar, monto) y arma el resumen por combustible
+    private function calcularFilasReporte($arrayFactura)
+    {
+        $equipos  = Equipo::whereIn('id', $arrayFactura->pluck('id_equipo')->unique())->get()->keyBy('id');
+        $lugares  = LugarLLenado::pluck('nombre', 'id');
+        $nombresProducto = [1 => 'DIESEL', 2 => 'REGULAR', 3 => 'ESPECIAL'];
+
+        // Resumen por combustible (en el orden Diesel, Regular, Especial)
+        $resumen = [];
+        foreach ($nombresProducto as $idp => $np) {
+            $resumen[$idp] = ['nombre' => $np, 'facturas' => 0, 'galones' => 0.0, 'monto' => 0.0];
+        }
+        $totalGalones = 0.0;
+        $totalMonto   = 0.0;
+
         foreach ($arrayFactura as $dato) {
-            $dato->fechaFormat = date("d-m-Y", strtotime($dato->fecha));
+            $monto = round((float) $dato->cantidad * (float) $dato->unitario, 2);
+            $totalGalones += (float) $dato->cantidad;
+            $totalMonto   += $monto;
 
-            $multi      = $dato->cantidad * $dato->unitario;
-            $formateado = number_format((float) $multi, 2, '.', ',');
-            $newnum     = (float) str_replace([',', ' '], '', $formateado);
-
-            $totalLinea         += $newnum;
-            $totalGalonesMixtos += $dato->cantidad;
-
-            $producto = '';
-            if ($dato->id_tipocombustible == 2) {
-                $totalRegular      += $newnum;
-                $totalGalonRegular += $dato->cantidad;
-                $producto = "R";
-            } elseif ($dato->id_tipocombustible == 1) {
-                $totalDiesel      += $newnum;
-                $totalGalonDiesel += $dato->cantidad;
-                $producto = "D";
-            } elseif ($dato->id_tipocombustible == 3) {
-                $totalEspecial      += $newnum;
-                $totalGalonEspecial += $dato->cantidad;
-                $producto = "E";
+            if (isset($resumen[$dato->id_tipocombustible])) {
+                $resumen[$dato->id_tipocombustible]['facturas']++;
+                $resumen[$dato->id_tipocombustible]['galones'] += (float) $dato->cantidad;
+                $resumen[$dato->id_tipocombustible]['monto']   += $monto;
             }
 
-            $dato->producto = $producto;
-
-            // Nombre del Lugar de Llenado por fila
-            $nombreLugar = "";
-            if ($dato->id_lugarllenado && $infoL = LugarLLenado::where('id', $dato->id_lugarllenado)->first()) {
-                $nombreLugar = $infoL->nombre;
-            }
-            $dato->nombrelugarllenado = $nombreLugar;
-
-            $infoEquipo   = Equipo::where('id', $dato->id_equipo)->first();
-            $dato->placa  = $infoEquipo->placa;
-            $dato->equipo = $infoEquipo->nombre;
-            $dato->multi  = number_format((float) $multi, 2, '.', ',');
+            $equipo = $equipos[$dato->id_equipo] ?? null;
+            $dato->equipo   = $equipo->nombre ?? '';
+            $dato->placa    = $equipo->placa ?? '';
+            $dato->producto = $nombresProducto[$dato->id_tipocombustible] ?? '';
+            $dato->lugar    = $lugares[$dato->id_lugarllenado] ?? '';
+            $dato->monto    = $monto;
         }
 
-        $totalRegular  = number_format((float) $totalRegular,  2, '.', ',');
-        $totalDiesel   = number_format((float) $totalDiesel,   2, '.', ',');
-        $totalEspecial = number_format((float) $totalEspecial, 2, '.', ',');
-        $totalLinea    = number_format((float) $totalLinea,    2, '.', ',');
+        $totalFacturas = $arrayFactura->count();
 
-        $infoExtra    = Extras::where('id', 1)->first();
-        $logoalcaldia = 'images/logoj.jpg';
+        return compact('resumen', 'totalGalones', 'totalMonto', 'totalFacturas');
+    }
 
-        if ($infoExtra->reporte == 1) {
-            $mpdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), 'format' => 'LETTER']);
-        } else {
-            $mpdf = new \Mpdf\Mpdf(['format' => 'LETTER']);
-        }
+    // Firmas y gasolinera para los reportes
+    private function extrasReporte()
+    {
+        $infoExtra = Extras::where('id', 1)->first();
+        return [
+            'gasolinera' => $infoExtra->nombre_gasolinera ?: 'Gasolinera PUMA Metapán',
+            'firma1' => $infoExtra->nombre1, 'cargo1' => $infoExtra->nombre2,
+            'firma2' => $infoExtra->nombre3, 'cargo2' => $infoExtra->nombre4,
+        ];
+    }
 
-        $mpdf->SetTitle('Combustible');
+    public function reporteEquipoFechaExcel($desde, $hasta, $idequipo, $iddistrito, $idfondo, $idlugarllenado)
+    {
+        @set_time_limit(300);
+        $datos = $this->datosReporteEquipos($desde, $hasta, $idequipo, $iddistrito, $idfondo, $idlugarllenado);
+        $datos += $this->extrasReporte();
+
+        return Excel::download(new ReporteEquiposFechaExcel($datos),
+            'reporte_equipos_' . $desde . '_al_' . $hasta . '.xlsx');
+    }
+
+    public function reporteEquipoFechaPDF($desde, $hasta, $idequipo, $iddistrito, $idfondo, $idlugarllenado){
+        $datos = $this->datosReporteEquipos($desde, $hasta, $idequipo, $iddistrito, $idfondo, $idlugarllenado);
+        $this->pdfReporteCombustible($datos, 'reporte_equipos.pdf');
+    }
+
+    // PDF con el diseño común de los reportes de combustible (Equipos y Factura)
+    private function pdfReporteCombustible(array $datosReporte, $archivo)
+    {
+        extract($datosReporte);
+        $ex = $this->extrasReporte();
+        $logoalcaldia = public_path('images/logoj.jpg');
+        $e = function ($t) { return htmlspecialchars((string) $t, ENT_QUOTES, 'UTF-8'); };
+        $n = function ($v, $d) { return number_format((float) $v, $d, '.', ','); };
+
+        @set_time_limit(300);
+        $mpdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), 'format' => 'LETTER',
+            'margin_left' => 12, 'margin_right' => 12, 'margin_top' => 12, 'margin_bottom' => 40]);
+        $mpdf->SetTitle('Reporte de combustible');
         $mpdf->showImageErrors = false;
-        $stylesheet = file_get_contents('css/cssreporte.css');
-        $mpdf->WriteHTML($stylesheet, 1);
 
-        // ── ENCABEZADO INSTITUCIONAL ──────────────────────────────────────────────
-        $tabla = "
-<table width='100%' style='border-collapse:collapse; font-family:Arial,sans-serif; margin-bottom:10px;'>
+        $css = "
+            body { font-family: Arial, sans-serif; color: #111827; font-size: 9pt; }
+            .enc td { vertical-align: middle; }
+            .marca { color: #104e8c; font-size: 9pt; font-weight: bold; line-height: 1.4; }
+            .titulo { font-size: 14pt; font-weight: bold; letter-spacing: .5px; }
+            .sub { font-size: 9pt; color: #374151; margin-top: 2px; }
+            .periodo { font-size: 9.5pt; margin-top: 4px; }
+            table.datos { width: 100%; border-collapse: collapse; }
+            table.datos th { background: #343a40; color: #ffffff; font-size: 7.5pt; padding: 4px 3px; border: 0.5px solid #343a40; }
+            table.datos td { font-size: 7.5pt; padding: 3px; border-bottom: 0.5px solid #d1d5db; }
+            table.datos tr.par td { background: #f3f4f6; }
+            table.datos tr.total td { font-weight: bold; font-size: 8.5pt; background: #e5e7eb; border-top: 1px solid #343a40; }
+            .c { text-align: center; } .r { text-align: right; white-space: nowrap; }
+            .seccion { font-size: 10pt; font-weight: bold; color: #104e8c; margin: 14px 0 5px; }
+            table.resumen { border-collapse: collapse; width: 62%; }
+            table.resumen th { background: #e5e7eb; font-size: 8pt; padding: 4px 6px; border: 0.5px solid #9ca3af; }
+            table.resumen td { font-size: 8.5pt; padding: 4px 6px; border: 0.5px solid #9ca3af; }
+            table.resumen tr.total td { font-weight: bold; background: #f3f4f6; }
+            .vacio { text-align: center; color: #6b7280; padding: 14px; font-size: 9pt; }
+        ";
+        $mpdf->WriteHTML($css, \Mpdf\HTMLParserMode::HEADER_CSS);
+
+        // ── ENCABEZADO ─────────────────────────────────────────────────────────────
+        $html = "
+<table class='enc' width='100%' style='border-collapse:collapse;'>
     <tr>
-        <td style='width:30%; border:0.8px solid #000; padding:6px 8px; vertical-align:middle;'>
-            <table width='100%'>
-                <tr>
-                    <td style='width:35%; text-align:left;'>
-                        <img src='{$logoalcaldia}' style='height:40px;'>
-                    </td>
-                    <td style='width:65%; text-align:left; color:#104e8c;
-                                font-size:11px; font-weight:bold; line-height:1.4;'>
-                        SANTA ANA NORTE<br>EL SALVADOR
-                    </td>
-                </tr>
-            </table>
+        <td style='width:30%; padding:6px 8px; border:0.8px solid #000;'>
+            <table width='100%'><tr>
+                <td style='width:30%;'><img src='{$logoalcaldia}' style='height:42px;'></td>
+                <td class='marca' style='white-space:nowrap;'>SANTA ANA NORTE<br>EL SALVADOR</td>
+            </tr></table>
         </td>
-        <td style='width:70%; border-top:0.8px solid #000; border-right:0.8px solid #000;
-                    border-bottom:0.8px solid #000; padding:8px;
-                    text-align:center; vertical-align:middle;'>
-            <div style='font-size:15px; font-weight:bold; color:#000; letter-spacing:.5px;'>
-                REPORTE DE COMBUSTIBLE
-            </div>
-            <div style='font-size:13px; color:#000000; margin-top:4px;'>
-                Gasolinera PUMA Metapán
-            </div>
-            <div style='font-size:13px; color:#000000; margin-top:2px;'>
-                {$textoDistrito} &nbsp;|&nbsp; {$textoFondos}
-            </div>
-            <div style='font-size:13px; color:#000000; margin-top:2px;'>
-                {$textoLugar}
-            </div>
-            <div style='font-size:13px; color:#000000; margin-top:2px;'>
-                Del: <strong>{$desdeFormat}</strong> &nbsp;al&nbsp; <strong>{$hastaFormat}</strong>
-            </div>
+        <td style='width:70%; padding:7px; text-align:center; border:0.8px solid #000;'>
+            <div class='titulo'>REPORTE DE COMBUSTIBLE</div>
+            <div class='sub'>" . $e($ex['gasolinera']) . "</div>"
+            . ($destacado ? "<div class='sub'><b>" . $e($destacado) . "</b></div>" : "") . "
+            <div class='sub'>" . $e($filtros) . "</div>
+            <div class='periodo'><b>" . $e($periodo) . "</b></div>
         </td>
     </tr>
-</table>";
+</table>
+<div style='height:10px;'></div>";
 
-        $tabla .= "<div style='margin-top:10px;'></div>";
-
-        // ── COLUMNAS CONDICIONALES ────────────────────────────────────────────────
-        $thLugar = $mostrarColumnaLugar
-            ? "<th style='text-align:center; font-size:10px; width:11%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Lugar Llenado</th>"
-            : "";
-
-        $tdLugarTotal = $mostrarColumnaLugar
-            ? "<td style='border:0.5px solid #aaa; padding:3px;'></td>"
-            : "";
-
-        // ── TABLA DE DATOS ────────────────────────────────────────────────────────
-        $tabla .= "
-<table id='tablaFor' style='width:100%; border-collapse:collapse;'>
-    <tbody>
-    <tr style='background-color:#e1e1e1;'>
-        <th style='text-align:center; font-size:10px; width:10%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Fecha</th>
-        <th style='text-align:center; font-size:10px; width:14%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Equipo</th>
-        <th style='text-align:center; font-size:10px; width:8%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Placa</th>
-        <th style='text-align:center; font-size:10px; width:12%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Factura</th>
-        <th style='text-align:center; font-size:10px; width:6%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Prod.</th>
-        <th style='text-align:center; font-size:10px; width:14%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Descripción</th>
-        {$thLugar}
-        <th style='text-align:center; font-size:10px; width:9%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Galones</th>
-        <th style='text-align:center; font-size:10px; width:9%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>KM</th>
-        <th style='text-align:center; font-size:10px; width:9%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Precio U.</th>
-        <th style='text-align:center; font-size:10px; width:12%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Valor</th>
+        if (!empty($consolidado)) {
+            // ── CONSOLIDADO: una fila por equipo ───────────────────────────────────────
+            $html .= "
+<table class='datos'>
+    <thead>
+    <tr>
+        <th class='c' style='width:6%;'>#</th>
+        <th style='text-align:left;'>Equipo</th>
+        <th class='c' style='width:14%;'>Placa</th>
+        <th class='r' style='width:12%;'>Facturas</th>
+        <th class='r' style='width:16%;'>Galones</th>
+        <th class='r' style='width:16%;'>Monto</th>
+    </tr>
+    </thead>
+    <tbody>";
+            if (empty($filasEquipos)) {
+                $html .= "<tr><td colspan='6' class='vacio'>No hay facturas con estos filtros en el periodo seleccionado.</td></tr>";
+            }
+            foreach ($filasEquipos as $i => $f) {
+                $clase = $i % 2 ? " class='par'" : "";
+                $html .= "
+    <tr{$clase}>
+        <td class='c'>" . ($i + 1) . "</td>
+        <td>" . $e($f['equipo']) . "</td>
+        <td class='c'>" . $e($f['placa']) . "</td>
+        <td class='r'>" . $f['facturas'] . "</td>
+        <td class='r'>" . $n($f['galones'], 3) . "</td>
+        <td class='r'>$" . $n($f['monto'], 2) . "</td>
     </tr>";
-
-        foreach ($arrayFactura as $data) {
-
-            $tdLugar = $mostrarColumnaLugar
-                ? "<td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->nombrelugarllenado}</td>"
-                : "";
-
-            $tabla .= "
-    <tr>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->fechaFormat}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->equipo}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->placa}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->numero_factura}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->producto}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->descripcion}</td>
-        {$tdLugar}
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->cantidad}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->km}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>\${$data->unitario}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>\${$data->multi}</td>
-    </tr>";
-        }
-
-        $tabla .= "
-    <tr style='background-color:#e1e1e1;'>
-        <td colspan='6' style='font-size:11px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>TOTAL</td>
-        {$tdLugarTotal}
-        <td style='font-size:11px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>{$totalGalonesMixtos}</td>
-        <td style='border:0.5px solid #aaa; padding:3px;'></td>
-        <td style='border:0.5px solid #aaa; padding:3px;'></td>
-        <td style='font-size:10px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>\${$totalLinea}</td>
-    </tr>
-</tbody></table>";
-
-        // ── TOTALES ───────────────────────────────────────────────────────────────
-        $tabla .= "<br>";
-        $tabla .= "<div style='margin-left:18px;'>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL \${$totalLinea}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL EN REGULAR: \${$totalRegular}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL EN DIESEL: \${$totalDiesel}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL EN ESPECIAL: \${$totalEspecial}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL Galones en Regular: {$totalGalonRegular}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL Galones en Diesel: {$totalGalonDiesel}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL Galones en Especial: {$totalGalonEspecial}</p>";
-        $tabla .= "</div>";
-
-        // ── FOOTER ────────────────────────────────────────────────────────────────
-        $footer = "<table width='100%' id='tablaForTranspa' style='margin-top:35px;'>
-    <tbody>
-    <tr>
-        <td width='25%' style='font-weight:normal; font-size:14px;'>
-            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ______________________________
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre1}
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre2}
-        </td>
-        <td width='25%' style='font-weight:normal; font-size:14px;'>
-            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; _________________________________________
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre3}
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre4}
-        </td>
-    </tr>
-    <tr>
-        <td colspan='2' style='font-weight:bold; text-align:center; font-size:12px;'>
-            Página {PAGENO}/{nb}
-        </td>
+            }
+            $html .= "
+    <tr class='total'>
+        <td colspan='3'>TOTAL (" . count($filasEquipos) . " equipos)</td>
+        <td class='r'>" . $totalFacturas . "</td>
+        <td></td>
+        <td class='r'>$" . $n($totalMonto, 2) . "</td>
     </tr>
     </tbody>
 </table>";
+        } else {
+            // ── DETALLE ────────────────────────────────────────────────────────────────
+            $thLugar = $mostrarColumnaLugar ? "<th style='text-align:left;'>Lugar</th>" : "";
+            $html .= "
+    <table class='datos'>
+        <thead>
+        <tr>
+            <th class='c' style='width:4%;'>#</th>
+            <th class='c' style='width:9%;'>Fecha</th>
+            <th style='width:15%; text-align:left;'>Equipo</th>
+            <th class='c' style='width:8%;'>Placa</th>
+            <th class='c' style='width:8%;'># Factura</th>
+            <th class='c' style='width:8%;'>Producto</th>
+            <th style='text-align:left;'>Descripción</th>
+            {$thLugar}
+            <th class='r' style='width:8%;'>Galones</th>
+            <th class='r' style='width:7%;'>KM</th>
+            <th class='r' style='width:7%;'>Precio</th>
+            <th class='r' style='width:9%;'>Total</th>
+        </tr>
+        </thead>
+        <tbody>";
+
+            $columnas = $mostrarColumnaLugar ? 12 : 11;
+            if ($arrayFactura->isEmpty()) {
+                $html .= "<tr><td colspan='{$columnas}' class='vacio'>No hay facturas con estos filtros en el periodo seleccionado.</td></tr>";
+            }
+
+            foreach ($arrayFactura as $i => $d) {
+                $clase   = $i % 2 ? " class='par'" : "";
+                $tdLugar = $mostrarColumnaLugar ? "<td>" . $e($d->lugar) . "</td>" : "";
+                $html .= "
+        <tr{$clase}>
+            <td class='c'>" . ($i + 1) . "</td>
+            <td class='c'>" . date('d-m-Y', strtotime($d->fecha)) . "</td>
+            <td>" . $e($d->equipo) . "</td>
+            <td class='c'>" . $e($d->placa) . "</td>
+            <td class='c'>" . $e($d->numero_factura) . "</td>
+            <td class='c'>" . $e($d->producto) . "</td>
+            <td>" . $e($d->descripcion) . "</td>
+            {$tdLugar}
+            <td class='r'>" . $n($d->cantidad, 3) . "</td>
+            <td class='r'>" . $e($d->km) . "</td>
+            <td class='r'>$" . $n($d->unitario, 2) . "</td>
+            <td class='r'>$" . $n($d->monto, 2) . "</td>
+        </tr>";
+            }
+
+            $html .= "
+        <tr class='total'>
+            <td colspan='" . ($columnas - 1) . "'>TOTAL (" . $totalFacturas . " facturas)</td>
+            <td class='r'>$" . $n($totalMonto, 2) . "</td>
+        </tr>
+        </tbody>
+    </table>";
+        }
+
+        // ── RESUMEN POR COMBUSTIBLE ────────────────────────────────────────────────
+        $html .= "<div class='seccion'>Resumen por tipo de combustible</div>
+<table class='resumen'>
+    <tr><th style='text-align:left;'>Combustible</th><th class='r'>Facturas</th><th class='r'>Galones</th><th class='r'>Monto</th></tr>";
+        foreach ($resumen as $r) {
+            $html .= "<tr><td>{$r['nombre']}</td><td class='r'>{$r['facturas']}</td><td class='r'>" . $n($r['galones'], 3)
+                . "</td><td class='r'>$" . $n($r['monto'], 2) . "</td></tr>";
+        }
+        $html .= "<tr class='total'><td>TOTAL</td><td class='r'>" . $totalFacturas . "</td><td></td><td class='r'>$" . $n($totalMonto, 2) . "</td></tr>
+</table>";
+
+        // ── FIRMAS Y PIE ───────────────────────────────────────────────────────────
+        $footer = "
+<table width='100%' style='font-family:Arial,sans-serif; font-size:9pt;'>
+    <tr>
+        <td width='50%' style='text-align:center; padding:0 20px;'>
+            <table width='80%' align='center' style='border-collapse:collapse;'><tr><td style='border-top:0.8px solid #000; height:3px;'></td></tr></table>
+            " . $e($ex['firma1']) . "<br><span style='color:#4b5563;'>" . $e($ex['cargo1']) . "</span>
+        </td>
+        <td width='50%' style='text-align:center; padding:0 20px;'>
+            <table width='80%' align='center' style='border-collapse:collapse;'><tr><td style='border-top:0.8px solid #000; height:3px;'></td></tr></table>
+            " . $e($ex['firma2']) . "<br><span style='color:#4b5563;'>" . $e($ex['cargo2']) . "</span>
+        </td>
+    </tr>
+    <tr>
+        <td style='padding-top:10px; font-size:7pt; color:#6b7280;'>Generado el " . Carbon::now('America/El_Salvador')->format('d-m-Y h:i A') . "</td>
+        <td style='padding-top:10px; font-size:7pt; color:#6b7280; text-align:right;'>Página {PAGENO} de {nb}</td>
+    </tr>
+</table>";
 
         $mpdf->SetHTMLFooter($footer);
-        $mpdf->SetAutoPageBreak(true, 45);
-        $mpdf->WriteHTML($tabla, 2);
-        $mpdf->Output();
+        $mpdf->WriteHTML($html, \Mpdf\HTMLParserMode::HTML_BODY);
+        $mpdf->Output($archivo, 'I');
     }
 
 
 
-    public function reporteEquipoConsolidado($desde, $hasta, $idequipo, $iddistrito, $idfondo){
-
-        $start = Carbon::parse($desde)->startOfDay();
-        $end   = Carbon::parse($hasta)->endOfDay();
-
-        $desdeFormat = date("d-m-Y", strtotime($desde));
-        $hastaFormat = date("d-m-Y", strtotime($hasta));
-
-        $nombreDistrito = "TODOS";
-        if ($infoDistrito = Distritos::where('id', $iddistrito)->first()) {
-            $nombreDistrito = $infoDistrito->nombre;
+    // Datos del Reporte de Equipos Consolidado: totales por equipo (los usan el PDF y el Excel)
+    private function datosReporteConsolidado($desde, $hasta, $idequipo, $iddistrito, $idfondo)
+    {
+        $textoDistrito = 'Todos los Distritos';
+        if ($iddistrito != '0' && ($infoDistrito = Distritos::find($iddistrito))) {
+            $textoDistrito = 'Distrito: ' . $infoDistrito->nombre;
+        }
+        $textoFondos = 'Todos los Fondos';
+        if ($idfondo != '0' && ($infoFondo = TipoFondos::find($idfondo))) {
+            $textoFondos = 'Fondo: ' . $infoFondo->nombre;
         }
 
-        $nombreFondo = "TODOS";
-        if ($infoFondo = TipoFondos::where('id', $idfondo)->first()) {
-            $nombreFondo = $infoFondo->nombre;
+        $arrayFactura = Facturacion::whereBetween('fecha', [Carbon::parse($desde)->startOfDay(), Carbon::parse($hasta)->endOfDay()])
+            ->when($idequipo != '0', function ($q) use ($idequipo) { return $q->where('id_equipo', $idequipo); })
+            ->when($iddistrito != '0', function ($q) use ($iddistrito) { return $q->where('id_distrito', $iddistrito); })
+            ->when($idfondo != '0', function ($q) use ($idfondo) { return $q->where('id_fondos', $idfondo); })
+            ->get(['id', 'id_equipo', 'id_tipocombustible', 'cantidad', 'unitario']);
+
+        extract($this->calcularFilasReporte($arrayFactura));
+
+        // Una fila por equipo, ordenadas por nombre (los números en orden natural: 2, 10, 100)
+        $filasEquipos = [];
+        foreach ($arrayFactura->groupBy('id_equipo') as $lineas) {
+            $primera = $lineas->first();
+            $filasEquipos[] = [
+                'equipo'   => $primera->equipo,
+                'placa'    => $primera->placa,
+                'facturas' => $lineas->count(),
+                'galones'  => $lineas->sum(function ($l) { return (float) $l->cantidad; }),
+                'monto'    => $lineas->sum('monto'),
+            ];
         }
+        usort($filasEquipos, function ($x, $y) { return strnatcasecmp($x['equipo'], $y['equipo']); });
 
-        $boolEquipoTodos   = true;
-        $boolDistritoTodos = true;
-        $boolFondosTodos   = true;
+        $consolidado = true;
+        $destacado   = 'Consolidado por equipo';
+        $filtros     = $textoDistrito . ' · ' . $textoFondos;
+        $periodo     = 'Del ' . date('d-m-Y', strtotime($desde)) . ' al ' . date('d-m-Y', strtotime($hasta));
+        $mostrarColumnaLugar = false;
 
-        if ($idequipo == '0') {
-            $boolEquipoTodos = false;
-        }
+        return compact('arrayFactura', 'filasEquipos', 'consolidado', 'resumen', 'totalGalones', 'totalMonto',
+            'totalFacturas', 'destacado', 'filtros', 'periodo', 'mostrarColumnaLugar');
+    }
 
-        if ($iddistrito == '0') {
-            $boolDistritoTodos = false;
-        }
+    public function reporteEquipoConsolidado($desde, $hasta, $idequipo, $iddistrito, $idfondo)
+    {
+        $datos = $this->datosReporteConsolidado($desde, $hasta, $idequipo, $iddistrito, $idfondo);
+        $this->pdfReporteCombustible($datos, 'reporte_equipos_consolidado.pdf');
+    }
 
-        if ($idfondo == '0') {
-            $boolFondosTodos = false;
-        }
+    public function reporteEquipoConsolidadoExcel($desde, $hasta, $idequipo, $iddistrito, $idfondo)
+    {
+        @set_time_limit(300);
+        $datos = $this->datosReporteConsolidado($desde, $hasta, $idequipo, $iddistrito, $idfondo);
+        $datos += $this->extrasReporte();
 
-        $arrayFactura = Facturacion::whereBetween('fecha', [$start, $end])
-            ->select('id_equipo',
-                DB::raw('SUM(cantidad) as total_galones'),
-                DB::raw('SUM(ROUND(cantidad, 2) * unitario) as total_dolares')
-            )
-            ->when($boolEquipoTodos, function ($query) use ($idequipo) {
-                return $query->where('id_equipo', $idequipo);
-            })
-            ->when($boolDistritoTodos, function ($query) use ($iddistrito) {
-                return $query->where('id_distrito', $iddistrito);
-            })
-            ->when($boolFondosTodos, function ($query) use ($idfondo) {
-                return $query->where('id_fondos', $idfondo);
-            })
-            ->groupBy('id_equipo')
-            ->orderBy('id_equipo', 'ASC')
-            ->get();
-
-        foreach ($arrayFactura as $dato) {
-            $dato->fechaFormat = date("d-m-Y", strtotime($dato->fecha));
-
-            $multi = $dato->cantidad * $dato->unitario;
-
-            $producto = '';
-            if ($dato->id_tipocombustible == 2) {
-                $producto = "R";
-            } elseif ($dato->id_tipocombustible == 1) {
-                $producto = "D";
-            } elseif ($dato->id_tipocombustible == 3) {
-                $producto = "E";
-            }
-
-            $dato->producto = $producto;
-
-            $infoEquipo   = Equipo::where('id', $dato->id_equipo)->first();
-            $dato->equipo = $infoEquipo->nombre;
-            $dato->multi  = number_format((float) $multi, 2, '.', ',');
-        }
-
-        $infoExtra    = Extras::where('id', 1)->first();
-        $logoalcaldia = 'images/logoj.jpg';
-
-        if ($infoExtra->reporte == 1) {
-            $mpdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), 'format' => 'LETTER']);
-        } else {
-            $mpdf = new \Mpdf\Mpdf(['format' => 'LETTER']);
-        }
-
-        $mpdf->SetTitle('Combustible');
-        $mpdf->showImageErrors = false;
-        $stylesheet = file_get_contents('css/cssreporte.css');
-        $mpdf->WriteHTML($stylesheet, 1);
-
-        // ── ENCABEZADO INSTITUCIONAL ──────────────────────────────────────────────
-        $tabla = "
-<table width='100%' style='border-collapse:collapse; font-family:Arial,sans-serif; margin-bottom:10px;'>
-    <tr>
-        <td style='width:30%; border:0.8px solid #000; padding:6px 8px; vertical-align:middle;'>
-            <table width='100%'>
-                <tr>
-                    <td style='width:35%; text-align:left;'>
-                        <img src='{$logoalcaldia}' style='height:40px;'>
-                    </td>
-                    <td style='width:65%; text-align:left; color:#104e8c;
-                                font-size:11px; font-weight:bold; line-height:1.4;'>
-                        SANTA ANA NORTE<br>EL SALVADOR
-                    </td>
-                </tr>
-            </table>
-        </td>
-        <td style='width:70%; border-top:0.8px solid #000; border-right:0.8px solid #000;
-                    border-bottom:0.8px solid #000; padding:8px;
-                    text-align:center; vertical-align:middle;'>
-            <div style='font-size:15px; font-weight:bold; color:#000; letter-spacing:.5px;'>
-                REPORTE DE COMBUSTIBLE
-            </div>
-            <div style='font-size:13px; color:#000000; margin-top:4px;'>
-                Gasolinera PUMA Metapán
-            </div>
-            <div style='font-size:13px; color:#000000; margin-top:2px;'>
-                Distrito: {$nombreDistrito} &nbsp;|&nbsp; Fondo: {$nombreFondo}
-            </div>
-            <div style='font-size:13px; color:#000000; margin-top:2px;'>
-                Del: <strong>{$desdeFormat}</strong> &nbsp;al&nbsp; <strong>{$hastaFormat}</strong>
-            </div>
-        </td>
-    </tr>
-</table>";
-
-        $tabla .= "<div style='margin-top:10px;'></div>";
-
-        // ── TABLA DE DATOS ────────────────────────────────────────────────────────
-        $tabla .= "
-<table id='tablaFor' style='width:72%; border-collapse:collapse;'>
-    <tbody>
-    <tr style='background-color:#e1e1e1;'>
-        <th style='text-align:center; font-size:10px; width:14%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Equipo</th>
-        <th style='text-align:center; font-size:10px; width:12%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Galones</th>
-        <th style='text-align:center; font-size:10px; width:12%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Valor</th>
-    </tr>";
-
-        foreach ($arrayFactura as $data) {
-            $totalDolares = number_format((float) $data->total_dolares, 2, '.', ',');
-
-            $tabla .= "
-    <tr>
-        <td style='font-size:10px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>{$data->equipo}</td>
-        <td style='font-size:10px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>{$data->total_galones}</td>
-        <td style='font-size:10px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>\${$totalDolares}</td>
-    </tr>";
-        }
-
-        $tabla .= "</tbody></table>";
-
-        // ── FOOTER ────────────────────────────────────────────────────────────────
-        $footer = "<table width='100%' id='tablaForTranspa' style='margin-top:35px;'>
-    <tbody>
-    <tr>
-        <td width='25%' style='font-weight:normal; font-size:14px;'>
-            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ______________________________
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre1}
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre2}
-        </td>
-        <td width='25%' style='font-weight:normal; font-size:14px;'>
-            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; _________________________________________
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre3}
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre4}
-        </td>
-    </tr>
-    <tr>
-        <td colspan='2' style='font-weight:bold; text-align:center; font-size:12px;'>
-            Página {PAGENO}/{nb}
-        </td>
-    </tr>
-    </tbody>
-</table>";
-
-        $mpdf->SetHTMLFooter($footer);
-        $mpdf->SetAutoPageBreak(true, 45);
-        $mpdf->WriteHTML($tabla, 2);
-        $mpdf->Output();
+        return Excel::download(new ReporteEquiposFechaExcel($datos),
+            'reporte_equipos_consolidado_' . $desde . '_al_' . $hasta . '.xlsx');
     }
 
 
-    public function reporteFacturaPDF($numfactura, $iddistrito, $idfondo, $anio, $idlugarllenado){
+    // Datos del Reporte por Factura (los usan el PDF y el Excel)
+    private function datosReporteFactura($numfactura, $iddistrito, $idfondo, $anio, $idlugarllenado)
+    {
 
-        $totalRegular         = 0;
-        $totalDiesel          = 0;
-        $totalEspecial        = 0;
-        $totalGalonRegular    = 0;
-        $totalGalonDiesel     = 0;
-        $totalGalonEspecial   = 0;
-        $totalDineroMixto     = 0;
-        $totalGalonajeColumna = 0;
 
         $boolDistritoTodos    = true;
         $boolFondosTodos      = true;
@@ -584,230 +524,34 @@ class ReporteV2Controller extends Controller
             ->when($anioFiltro, function ($query) use ($anioFiltro) {
                 return $query->whereYear('fecha', $anioFiltro);
             })
-            ->orderBy('fecha', 'ASC')
+            ->orderBy('fecha', 'ASC')->orderBy('id', 'ASC')
             ->get();
 
-        // Columna Lugar de Llenado: visible solo cuando se elige TODOS
+        extract($this->calcularFilasReporte($arrayFactura));
+
+        $destacado = 'Factura N° ' . $numfactura;
+        $filtros   = $textoDistrito . ' · ' . $textoFondos . ' · ' . $textoLugar;
+        $periodo   = $anioFiltro ? 'Año ' . $anioFiltro : 'Todos los años';
         $mostrarColumnaLugar = !$boolLugarTodos;
 
-        foreach ($arrayFactura as $dato) {
-            $dato->fechaFormat = date("d-m-Y", strtotime($dato->fecha));
-
-            $multi      = $dato->cantidad * $dato->unitario;
-            $formateado = number_format((float) $multi, 2, '.', ',');
-            $newnum     = (float) str_replace([',', ' '], '', $formateado);
-
-            $totalDineroMixto     += $newnum;
-            $totalGalonajeColumna += $dato->cantidad;
-
-            $producto = '';
-            if ($dato->id_tipocombustible == 2) {
-                $totalRegular      += $newnum;
-                $totalGalonRegular += $dato->cantidad;
-                $producto = "R";
-            } elseif ($dato->id_tipocombustible == 1) {
-                $totalDiesel      += $newnum;
-                $totalGalonDiesel += $dato->cantidad;
-                $producto = "D";
-            } elseif ($dato->id_tipocombustible == 3) {
-                $totalEspecial      += $newnum;
-                $totalGalonEspecial += $dato->cantidad;
-                $producto = "E";
-            }
-
-            $nombreDistrito = "";
-            if ($infoD = Distritos::where('id', $dato->id_distrito)->first()) {
-                $nombreDistrito = $infoD->nombre;
-            }
-
-            $nombreFondo = "";
-            if ($infoF = TipoFondos::where('id', $dato->id_fondos)->first()) {
-                $nombreFondo = $infoF->nombre;
-            }
-
-            // Nombre del Lugar de Llenado por fila
-            $nombreLugar = "";
-            if ($dato->id_lugarllenado && $infoL = LugarLLenado::where('id', $dato->id_lugarllenado)->first()) {
-                $nombreLugar = $infoL->nombre;
-            }
-
-            $dato->nombredistrito     = $nombreDistrito;
-            $dato->nombrefondos       = $nombreFondo;
-            $dato->nombrelugarllenado = $nombreLugar;
-            $dato->producto           = $producto;
-
-            $infoEquipo   = Equipo::where('id', $dato->id_equipo)->first();
-            $dato->placa  = $infoEquipo->placa;
-            $dato->equipo = $infoEquipo->nombre;
-            $dato->multi  = number_format((float) $multi, 2, '.', ',');
-        }
-
-        $totalRegular     = number_format((float) $totalRegular,     2, '.', ',');
-        $totalDiesel      = number_format((float) $totalDiesel,      2, '.', ',');
-        $totalEspecial    = number_format((float) $totalEspecial,    2, '.', ',');
-        $totalDineroMixto = number_format((float) $totalDineroMixto, 2, '.', ',');
-
-        $infoExtra    = Extras::where('id', 1)->first();
-        $logoalcaldia = 'images/logoj.jpg';
-
-        if ($infoExtra->reporte == 1) {
-            $mpdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), 'format' => 'LETTER']);
-        } else {
-            $mpdf = new \Mpdf\Mpdf(['format' => 'LETTER']);
-        }
-
-        $mpdf->SetTitle('Combustible');
-        $mpdf->showImageErrors = false;
-        $stylesheet = file_get_contents('css/cssreporte.css');
-        $mpdf->WriteHTML($stylesheet, 1);
-
-        // ── ENCABEZADO INSTITUCIONAL ──────────────────────────────────────────────
-        $tabla = "
-<table width='100%' style='border-collapse:collapse; font-family:Arial,sans-serif; margin-bottom:10px;'>
-    <tr>
-        <td style='width:30%; border:0.8px solid #000; padding:6px 8px; vertical-align:middle;'>
-            <table width='100%'>
-                <tr>
-                    <td style='width:35%; text-align:left;'>
-                        <img src='{$logoalcaldia}' style='height:40px;'>
-                    </td>
-                    <td style='width:65%; text-align:left; color:#104e8c;
-                                font-size:11px; font-weight:bold; line-height:1.4;'>
-                        SANTA ANA NORTE<br>EL SALVADOR
-                    </td>
-                </tr>
-            </table>
-        </td>
-
-        <td style='width:70%; border-top:0.8px solid #000; border-right:0.8px solid #000;
-                    border-bottom:0.8px solid #000; padding:8px;
-                    text-align:center; vertical-align:middle;'>
-
-            <div style='font-size:15px; font-weight:bold; color:#000; letter-spacing:.5px;'>
-                REPORTE DE COMBUSTIBLE
-            </div>
-
-            <div style='font-size:13px; color:#000000; margin-top:4px;'>
-                Gasolinera PUMA Metapán
-            </div>
-
-            <div style='font-size:13px; color:#000000; margin-top:2px;'>
-                {$textoDistrito} &nbsp;|&nbsp; {$textoFondos}
-            </div>
-
-            <div style='font-size:13px; color:#000000; margin-top:2px;'>
-                {$textoLugar}
-            </div>
-        </td>
-    </tr>
-</table>";
-
-        $tabla .= "<div style='margin-top: 10px'></div>";
-
-        // ── COLUMNAS CONDICIONALES ────────────────────────────────────────────────
-        $thLugar = $mostrarColumnaLugar
-            ? "<th style='text-align:center; font-size:10px; width:11%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Lugar Llenado</th>"
-            : "";
-
-        $tdLugarTotal = $mostrarColumnaLugar
-            ? "<td style='border:0.5px solid #aaa; padding:3px;'></td>"
-            : "";
-
-        // ── TABLA DE DATOS ────────────────────────────────────────────────────────
-        $tabla .= "
-<table id='tablaFor' style='width:100%; border-collapse:collapse;'>
-    <tbody>
-    <tr style='background-color:#e1e1e1;'>
-        <th style='text-align:center; font-size:10px; width:10%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Fecha</th>
-        <th style='text-align:center; font-size:10px; width:14%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Equipo</th>
-        <th style='text-align:center; font-size:10px; width:9%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Placa</th>
-        <th style='text-align:center; font-size:10px; width:12%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Factura</th>
-        <th style='text-align:center; font-size:10px; width:6%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Prod.</th>
-        <th style='text-align:center; font-size:10px; width:14%; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Descripción</th>
-        {$thLugar}
-        <th style='text-align:center; font-size:10px; width:9%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Galones</th>
-        <th style='text-align:center; font-size:10px; width:9%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>KM</th>
-        <th style='text-align:center; font-size:10px; width:9%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Precio U.</th>
-        <th style='text-align:center; font-size:10px; width:12%;  font-weight:bold; border:0.5px solid #aaa; padding:3px;'>Valor</th>
-    </tr>";
-
-        foreach ($arrayFactura as $data) {
-
-            $tdLugar = $mostrarColumnaLugar
-                ? "<td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->nombrelugarllenado}</td>"
-                : "";
-
-            $tabla .= "
-    <tr>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->fechaFormat}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->equipo}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->placa}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->numero_factura}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->producto}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->descripcion}</td>
-        {$tdLugar}
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->cantidad}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>{$data->km}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>\${$data->unitario}</td>
-        <td style='font-size:10px; text-align:center; border:0.5px solid #aaa; padding:3px;'>\${$data->multi}</td>
-    </tr>";
-        }
-
-        $tabla .= "
-    <tr style='background-color:#e1e1e1;'>
-        <td colspan='6' style='font-size:11px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>TOTAL</td>
-        {$tdLugarTotal}
-        <td style='font-size:10px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>{$totalGalonajeColumna}</td>
-        <td style='border:0.5px solid #aaa; padding:3px;'></td>
-        <td style='border:0.5px solid #aaa; padding:3px;'></td>
-        <td style='font-size:10px; text-align:center; font-weight:bold; border:0.5px solid #aaa; padding:3px;'>\${$totalDineroMixto}</td>
-    </tr>
-</tbody></table>";
-
-        // ── TOTALES ───────────────────────────────────────────────────────────────
-        $tabla .= "<br>";
-        $tabla .= "<div style='margin-left:18px;'>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL \${$totalDineroMixto}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL EN REGULAR: \${$totalRegular}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL EN DIESEL: \${$totalDiesel}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL EN ESPECIAL: \${$totalEspecial}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL Galones en Regular: {$totalGalonRegular}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL Galones en Diesel: {$totalGalonDiesel}</p>";
-        $tabla .= "<p style='font-weight:bold; color:#0c525d; font-size:16px;'>TOTAL Galones en Especial: {$totalGalonEspecial}</p>";
-        $tabla .= "</div>";
-
-        // ── FOOTER ────────────────────────────────────────────────────────────────
-        $footer = "<table width='100%' id='tablaForTranspa' style='margin-top:35px;'>
-    <tbody>
-    <tr>
-        <td width='25%' style='font-weight:normal; font-size:14px;'>
-            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ______________________________
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre1}
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre2}
-        </td>
-        <td width='25%' style='font-weight:normal; font-size:14px;'>
-            &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; _________________________________________
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre3}
-            <br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{$infoExtra->nombre4}
-        </td>
-    </tr>
-    <tr>
-        <td colspan='2' style='font-weight:bold; text-align:center; font-size:12px;'>
-            Página {PAGENO}/{nb}
-        </td>
-    </tr>
-    </tbody>
-</table>";
-
-        $mpdf->SetHTMLFooter($footer);
-        $mpdf->SetAutoPageBreak(true, 45);
-        $mpdf->WriteHTML($tabla, 2);
-        $mpdf->Output();
+        return compact('arrayFactura', 'resumen', 'totalGalones', 'totalMonto', 'totalFacturas', 'destacado', 'filtros',
+            'periodo', 'mostrarColumnaLugar');
     }
 
+    public function reporteFacturaPDF($numfactura, $iddistrito, $idfondo, $anio, $idlugarllenado)
+    {
+        $datos = $this->datosReporteFactura($numfactura, $iddistrito, $idfondo, $anio, $idlugarllenado);
+        $this->pdfReporteCombustible($datos, 'reporte_factura_' . $numfactura . '.pdf');
+    }
 
+    public function reporteFacturaExcel($numfactura, $iddistrito, $idfondo, $anio, $idlugarllenado)
+    {
+        $datos = $this->datosReporteFactura($numfactura, $iddistrito, $idfondo, $anio, $idlugarllenado);
+        $datos += $this->extrasReporte();
 
-    //********************* REPORTE DE CONTRATO *************************
+        return Excel::download(new ReporteEquiposFechaExcel($datos),
+            'reporte_factura_' . preg_replace('/[^A-Za-z0-9_-]/', '', $numfactura) . '.xlsx');
+    }
 
     public function vistaReporteContrato()
     {
@@ -2284,238 +2028,207 @@ class ReporteV2Controller extends Controller
     }
 
 
-    public function generarPdfReporteRendimiento($desde, $hasta, $equipos)
+    // Datos del Reporte de Rendimiento (los usan el PDF y el Excel). $equipos viene como "1,3,5"
+    private function datosRendimiento($desde, $hasta, $equipos)
     {
-        // $equipos viene como "1,3,5"
-        $idsEquipos = array_filter(explode(',', $equipos)); // array: [1, 3, 5]
-
+        $idsEquipos = array_filter(explode(',', $equipos));
         $start = Carbon::parse($desde)->startOfDay();
         $end   = Carbon::parse($hasta)->endOfDay();
 
-        $desdeFormat = Carbon::parse($desde)->format('d/m/Y');
-        $hastaFormat = Carbon::parse($hasta)->format('d/m/Y');
-
-        // ================== CONSULTA BASE ==================
         $rows = DB::table('facturacion as f')
             ->join('equipos as e', 'e.id', '=', 'f.id_equipo')
             ->leftJoin('tipocombustible as tc', 'tc.id', '=', 'f.id_tipocombustible')
-            ->select(
-                'f.id',
-                'f.id_equipo',
-                'e.nombre as equipo',
-                'f.id_tipocombustible',
-                'tc.nombre as combustible',
-                'f.fecha',
-                'f.cantidad',   // galones
-                'f.unitario',   // precio por galón
-                'f.km'
-            )
+            ->select('f.id', 'f.id_equipo', 'e.nombre as equipo', 'e.placa', 'tc.nombre as combustible',
+                'f.fecha', 'f.numero_factura', 'f.cantidad', 'f.unitario', 'f.km')
             ->whereBetween('f.fecha', [$start, $end])
             ->whereIn('f.id_equipo', $idsEquipos)
-            ->orderBy('f.id_equipo')
-            ->orderBy('f.fecha')
-            ->orderBy('f.id')
+            ->orderBy('f.id_equipo')->orderBy('f.fecha')->orderBy('f.id')
             ->get();
 
-        // ================== AGRUPAR POR EQUIPO ==================
         $equiposData = [];
+        $cargas = [];
+        $kmAnterior = [];
 
         foreach ($rows as $r) {
-            $idEquipo = $r->id_equipo;
-
-            // km puede venir como string, lo normalizamos
-            $km = $r->km !== null
-                ? floatval(str_replace([',', ' '], '', $r->km))
-                : null;
-
+            $id = $r->id_equipo;
+            $km = ($r->km !== null && trim($r->km) !== '') ? floatval(str_replace([',', ' '], '', $r->km)) : null;
             $galones = (float) $r->cantidad;
-            $costo   = $galones * (float) $r->unitario;
+            $costo   = round($galones * (float) $r->unitario, 2);
 
-            if (!isset($equiposData[$idEquipo])) {
-                $equiposData[$idEquipo] = [
-                    'equipo'         => $r->equipo,
-                    'total_galones'  => 0,
-                    'total_costo'    => 0,
-                    'km_inicio'      => $km,
-                    'km_fin'         => $km,
-                    'kms_recorridos' => 0,
-                    'rendimiento'    => 0,  // km/galón
-                    'costo_x_km'     => 0,  // $/km
-                    'combustibles'   => [], // detalle por tipo
+            if (!isset($equiposData[$id])) {
+                $equiposData[$id] = [
+                    'equipo' => $r->equipo, 'placa' => $r->placa, 'facturas' => 0,
+                    'total_galones' => 0.0, 'total_costo' => 0.0,
+                    'km_inicio' => null, 'km_fin' => null, 'kms_recorridos' => 0.0,
+                    'rendimiento' => null, 'costo_x_km' => null, 'combustibles' => [],
                 ];
             }
-
-            // Totales generales
-            $equiposData[$idEquipo]['total_galones'] += $galones;
-            $equiposData[$idEquipo]['total_costo']   += $costo;
-
-            // Km inicio / fin
+            $eq =& $equiposData[$id];
+            $eq['facturas']++;
+            $eq['total_galones'] += $galones;
+            $eq['total_costo']   += $costo;
             if ($km !== null) {
-                if ($equiposData[$idEquipo]['km_inicio'] === null) {
-                    $equiposData[$idEquipo]['km_inicio'] = $km;
-                }
-                // siempre actualizamos el último
-                $equiposData[$idEquipo]['km_fin'] = $km;
+                if ($eq['km_inicio'] === null) { $eq['km_inicio'] = $km; }
+                $eq['km_fin'] = $km;
             }
+            $nombre = $r->combustible ?: 'SIN TIPO';
+            $eq['combustibles'][$nombre] = ($eq['combustibles'][$nombre] ?? 0) + $galones;
+            unset($eq);
 
-            // Detalle por tipo de combustible
-            if ($r->id_tipocombustible) {
-                $idComb = $r->id_tipocombustible;
-
-                if (!isset($equiposData[$idEquipo]['combustibles'][$idComb])) {
-                    $equiposData[$idEquipo]['combustibles'][$idComb] = [
-                        'nombre'  => $r->combustible, // DIESEL / REGULAR / ESPECIAL
-                        'galones' => 0,
-                        'costo'   => 0,
-                    ];
-                }
-
-                $equiposData[$idEquipo]['combustibles'][$idComb]['galones'] += $galones;
-                $equiposData[$idEquipo]['combustibles'][$idComb]['costo']   += $costo;
-            }
+            // Detalle de cada carga (para el Excel): km recorridos desde la carga anterior del mismo equipo
+            $desdeAnterior = ($km !== null && isset($kmAnterior[$id])) ? $km - $kmAnterior[$id] : null;
+            if ($km !== null) { $kmAnterior[$id] = $km; }
+            $cargas[] = [
+                'equipo' => $r->equipo, 'placa' => $r->placa, 'fecha' => $r->fecha, 'factura' => $r->numero_factura,
+                'combustible' => $nombre, 'galones' => $galones, 'unitario' => (float) $r->unitario, 'costo' => $costo,
+                'km' => $km, 'km_desde_anterior' => $desdeAnterior,
+            ];
         }
 
-        // Cálculos finales (km recorridos, rendimiento, costo/km)
         foreach ($equiposData as &$eq) {
             if ($eq['km_inicio'] !== null && $eq['km_fin'] !== null) {
                 $eq['kms_recorridos'] = max(0, $eq['km_fin'] - $eq['km_inicio']);
             }
-
             if ($eq['total_galones'] > 0 && $eq['kms_recorridos'] > 0) {
                 $eq['rendimiento'] = round($eq['kms_recorridos'] / $eq['total_galones'], 2);
                 $eq['costo_x_km']  = round($eq['total_costo'] / $eq['kms_recorridos'], 4);
             }
+            $eq['combustible'] = implode(', ', array_keys($eq['combustibles']));
         }
         unset($eq);
 
-        // ================== mPDF ==================
-        //$mpdf = new \Mpdf\Mpdf(['format' => 'LETTER-L']);
-        $mpdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), 'format' => 'LETTER']);
+        $equiposData = array_values($equiposData);
+        usort($equiposData, function ($x, $y) { return strnatcasecmp($x['equipo'], $y['equipo']); });
+        usort($cargas, function ($x, $y) {
+            return strnatcasecmp($x['equipo'], $y['equipo']) ?: strcmp($x['fecha'], $y['fecha']);
+        });
 
+        return [
+            'equipos'     => $equiposData,
+            'cargas'      => $cargas,
+            'totalFacturas' => count($rows),
+            'totalCosto'  => array_sum(array_column($equiposData, 'total_costo')),
+            'periodo'     => 'Del ' . Carbon::parse($desde)->format('d-m-Y') . ' al ' . Carbon::parse($hasta)->format('d-m-Y'),
+            'generado'    => Carbon::now('America/El_Salvador')->format('d-m-Y h:i A'),
+        ];
+    }
+
+    public function generarPdfReporteRendimiento($desde, $hasta, $equipos)
+    {
+        $d = $this->datosRendimiento($desde, $hasta, $equipos);
+        $e = function ($t) { return htmlspecialchars((string) $t, ENT_QUOTES, 'UTF-8'); };
+        $n = function ($v, $dec) { return number_format((float) $v, $dec, '.', ','); };
+        $logo = public_path('images/gobiernologo.jpg');
+
+        $mpdf = new \Mpdf\Mpdf(['tempDir' => sys_get_temp_dir(), 'format' => 'LETTER-L',
+            'margin_left' => 12, 'margin_right' => 12, 'margin_top' => 12, 'margin_bottom' => 14]);
         $mpdf->SetTitle('Reporte de Rendimiento de Combustible');
         $mpdf->showImageErrors = false;
 
-        $logoalcaldia = 'images/gobiernologo.jpg';
-        $logosantaana = 'images/logo.png'; // si lo necesitas en el header
+        $mpdf->WriteHTML("
+            body { font-family: Arial, sans-serif; color: #111827; font-size: 9pt; }
+            table.datos { width: 100%; border-collapse: collapse; }
+            table.datos th { background: #343a40; color: #fff; font-size: 7.5pt; padding: 5px 4px; border: 0.5px solid #343a40; }
+            table.datos td { font-size: 8pt; padding: 4px; border-bottom: 0.5px solid #d1d5db; }
+            table.datos tr.par td { background: #f3f4f6; }
+            table.datos tr.total td { font-weight: bold; background: #e5e7eb; border-top: 1px solid #343a40; }
+            .c { text-align: center; } .r { text-align: right; white-space: nowrap; }
+            .sinkm { color: #9ca3af; font-style: italic; }
+            .nota { font-size: 7.5pt; color: #4b5563; margin-top: 8px; line-height: 1.4; }
+            .vacio { text-align: center; color: #6b7280; padding: 14px; }
+        ", \Mpdf\HTMLParserMode::HEADER_CSS);
 
-        $encabezado = "
-        <table width='100%' style='border-collapse:collapse; font-family: Arial, sans-serif;'>
-            <tr>
-                <td style='width:25%; border:0.8px solid #000; padding:6px 8px;'>
-                    <table width='100%'>
-                        <tr>
-                            <td style='width:30%; text-align:left;'>
-                                <img src='{$logoalcaldia}' style='height:38px'>
-                            </td>
-                            <td style='width:70%; text-align:left; color:#104e8c; font-size:13px; font-weight:bold; line-height:1.3;'>
-                                SANTA ANA NORTE<br>EL SALVADOR
-                            </td>
-                        </tr>
-                    </table>
-                </td>
-                <td style='width:50%; border-top:0.8px solid #000; border-bottom:0.8px solid #000; padding:6px 8px; text-align:center; font-size:15px; font-weight:bold;'>
-                    CONTROL DE RENDIMIENTO<br>
-                </td>
-                <td style='width:25%; border:0.8px solid #000; padding:0; vertical-align:top;'>
-                    <table width='100%' style='font-size:10px;'>
-                        <tr>
-                            <td width='40%' style='border-right:0.8px solid #000; border-bottom:0.8px solid #000; padding:4px 6px;'><strong>Código:</strong></td>
-                            <td width='60%' style='border-bottom:0.8px solid #000; padding:4px 6px; text-align:center;'></td>
-                        </tr>
-                        <tr>
-                            <td style='border-right:0.8px solid #000; border-bottom:0.8px solid #000; padding:4px 6px;'><strong>Versión:</strong></td>
-                            <td style='border-bottom:0.8px solid #000; padding:4px 6px; text-align:center;'>000</td>
-                        </tr>
-                        <tr>
-                            <td style='border-right:0.8px solid #000; padding:4px 6px;'><strong>Fecha de vigencia:</strong></td>
-                            <td style='padding:4px 6px; text-align:center;'></td>
-                        </tr>
-                    </table>
-                </td>
-            </tr>
-        </table>
-        <br>
-    ";
+        $html = "
+<table width='100%' style='border-collapse:collapse;'>
+    <tr>
+        <td style='width:24%; border:0.8px solid #000; padding:6px 8px;'>
+            <table width='100%'><tr>
+                <td style='width:30%;'><img src='{$logo}' style='height:36px'></td>
+                <td style='color:#104e8c; font-size:9pt; font-weight:bold; line-height:1.3; white-space:nowrap;'>SANTA ANA NORTE<br>EL SALVADOR</td>
+            </tr></table>
+        </td>
+        <td style='width:52%; border:0.8px solid #000; padding:6px 8px; text-align:center;'>
+            <div style='font-size:13pt; font-weight:bold;'>CONTROL DE RENDIMIENTO</div>
+            <div style='font-size:9.5pt; margin-top:3px;'><b>" . $e($d['periodo']) . "</b> &nbsp;·&nbsp; " . count($d['equipos']) . " equipo(s)</div>
+        </td>
+        <td style='width:24%; border:0.8px solid #000; padding:0;'>
+            <table width='100%' style='border-collapse:collapse; font-size:8pt;'>
+                <tr><td style='border-right:0.8px solid #000; border-bottom:0.8px solid #000; padding:4px 5px;'><b>Código:</b></td><td style='border-bottom:0.8px solid #000; padding:4px 5px;'></td></tr>
+                <tr><td style='border-right:0.8px solid #000; border-bottom:0.8px solid #000; padding:4px 5px;'><b>Versión:</b></td><td style='border-bottom:0.8px solid #000; padding:4px 5px; text-align:center;'>000</td></tr>
+                <tr><td style='border-right:0.8px solid #000; padding:4px 5px;'><b>Fecha de vigencia:</b></td><td style='padding:4px 5px;'></td></tr>
+            </table>
+        </td>
+    </tr>
+</table>
+<div style='height:10px;'></div>
+<table class='datos'>
+    <thead>
+    <tr>
+        <th class='c' style='width:3%;'>#</th>
+        <th style='text-align:left;'>Equipo</th>
+        <th class='c' style='width:8%;'>Placa</th>
+        <th class='c' style='width:9%;'>Combustible</th>
+        <th class='r' style='width:6%;'>Facturas</th>
+        <th class='r' style='width:8%;'>KM inicio</th>
+        <th class='r' style='width:8%;'>KM fin</th>
+        <th class='r' style='width:8%;'>KM recorridos</th>
+        <th class='r' style='width:8%;'>Galones</th>
+        <th class='r' style='width:8%;'>Rendimiento<br>(km/gal)</th>
+        <th class='r' style='width:8%;'>Costo total</th>
+        <th class='r' style='width:7%;'>Costo por km</th>
+    </tr>
+    </thead>
+    <tbody>";
 
-        $encabezado .= "<span style='font-weight:bold;'>Del {$desdeFormat} al {$hastaFormat}</span><br><br>";
-
-        if (file_exists(public_path('css/cssbodega.css'))) {
-            $stylesheet = file_get_contents(public_path('css/cssbodega.css'));
-            $mpdf->WriteHTML($stylesheet, \Mpdf\HTMLParserMode::HEADER_CSS);
+        if (empty($d['equipos'])) {
+            $html .= "<tr><td colspan='12' class='vacio'>No existen registros de combustible para el período seleccionado.</td></tr>";
         }
-
-        // ================== CUERPO DEL REPORTE ==================
-        $html = $encabezado;
-
-        if (empty($equiposData)) {
-            $html .= "<p style='font-family: Arial, sans-serif; font-size:11px;'>
-                    No existen registros de combustible para el período seleccionado.
-                  </p>";
-        } else {
-            foreach ($equiposData as $eq) {
-                $html .= "
-                <div style='font-family: Arial, sans-serif; font-size:11px; margin-bottom:8px;'>
-                    <strong>Equipo:</strong> {$eq['equipo']}
-                </div>
-
-                <table width='100%' style='border-collapse:collapse; font-family: Arial, sans-serif; font-size:10px; margin-bottom:6px;'>
-                    <tr>
-                        <th style='border:0.7px solid #000; padding:4px; background:#f0f0f0;'>Km inicio</th>
-                        <th style='border:0.7px solid #000; padding:4px; background:#f0f0f0;'>Km fin</th>
-                        <th style='border:0.7px solid #000; padding:4px; background:#f0f0f0;'>Km recorridos</th>
-                        <th style='border:0.7px solid #000; padding:4px; background:#f0f0f0;'>Galones consumidos</th>
-                        <th style='border:0.7px solid #000; padding:4px; background:#f0f0f0;'>Rendimiento (km/galón)</th>
-                        <th style='border:0.7px solid #000; padding:4px; background:#f0f0f0;'>Costo total</th>
-                        <th style='border:0.7px solid #000; padding:4px; background:#f0f0f0;'>Costo por km</th>
-                    </tr>
-                    <tr>
-                        <td style='border:0.7px solid #000; padding:4px; text-align:right;'>".number_format($eq['km_inicio'] ?? 0, 2)."</td>
-                        <td style='border:0.7px solid #000; padding:4px; text-align:right;'>".number_format($eq['km_fin'] ?? 0, 2)."</td>
-                        <td style='border:0.7px solid #000; padding:4px; text-align:right;'>".number_format($eq['kms_recorridos'], 2)."</td>
-                        <td style='border:0.7px solid #000; padding:4px; text-align:right;'>".number_format($eq['total_galones'], 3)."</td>
-                        <td style='border:0.7px solid #000; padding:4px; text-align:right;'>".number_format($eq['rendimiento'], 2)."</td>
-                        <td style='border:0.7px solid #000; padding:4px; text-align:right;'>$".number_format($eq['total_costo'], 2)."</td>
-                        <td style='border:0.7px solid #000; padding:4px; text-align:right;'>$".number_format($eq['costo_x_km'], 4)."</td>
-                    </tr>
-                </table>
-            ";
-
-                // Detalle por tipo de combustible (DIESEL / REGULAR / ESPECIAL)
-                if (!empty($eq['combustibles'])) {
-                    $html .= "
-                    <table width='60%' style='border-collapse:collapse; font-family: Arial, sans-serif; font-size:9px; margin-bottom:10px;'>
-                        <tr>
-                            <th colspan='3' style='border:0.7px solid #000; padding:3px; background:#e8e8e8; text-align:left;'>
-                                Detalle por tipo de combustible
-                            </th>
-                        </tr>
-                        <tr>
-                            <th style='border:0.7px solid #000; padding:3px; background:#f5f5f5;'>Combustible</th>
-                            <th style='border:0.7px solid #000; padding:3px; background:#f5f5f5;'>Galones</th>
-                            <th style='border:0.7px solid #000; padding:3px; background:#f5f5f5;'>Costo</th>
-                        </tr>
-                ";
-
-                    foreach ($eq['combustibles'] as $c) {
-                        $html .= "
-                        <tr>
-                            <td style='border:0.7px solid #000; padding:3px;'>{$c['nombre']}</td>
-                            <td style='border:0.7px solid #000; padding:3px; text-align:right;'>".number_format($c['galones'], 3)."</td>
-                            <td style='border:0.7px solid #000; padding:3px; text-align:right;'>$".number_format($c['costo'], 2)."</td>
-                        </tr>
-                    ";
-                    }
-
-                    $html .= "</table>";
-                }
-
-                $html .= "<br>";
-            }
+        foreach ($d['equipos'] as $i => $eq) {
+            $clase = $i % 2 ? " class='par'" : "";
+            $sinKm = "<span class='sinkm'>—</span>";
+            $html .= "
+    <tr{$clase}>
+        <td class='c'>" . ($i + 1) . "</td>
+        <td>" . $e($eq['equipo']) . "</td>
+        <td class='c'>" . $e($eq['placa']) . "</td>
+        <td class='c'>" . $e($eq['combustible']) . "</td>
+        <td class='r'>{$eq['facturas']}</td>
+        <td class='r'>" . ($eq['km_inicio'] !== null ? $n($eq['km_inicio'], 0) : $sinKm) . "</td>
+        <td class='r'>" . ($eq['km_fin'] !== null ? $n($eq['km_fin'], 0) : $sinKm) . "</td>
+        <td class='r'>" . ($eq['kms_recorridos'] > 0 ? $n($eq['kms_recorridos'], 0) : $sinKm) . "</td>
+        <td class='r'>" . $n($eq['total_galones'], 3) . "</td>
+        <td class='r'><b>" . ($eq['rendimiento'] !== null ? $n($eq['rendimiento'], 2) : $sinKm) . "</b></td>
+        <td class='r'>$" . $n($eq['total_costo'], 2) . "</td>
+        <td class='r'>" . ($eq['costo_x_km'] !== null ? '$' . $n($eq['costo_x_km'], 4) : $sinKm) . "</td>
+    </tr>";
         }
+        $html .= "
+    <tr class='total'>
+        <td colspan='4'>TOTAL (" . count($d['equipos']) . " equipos)</td>
+        <td class='r'>{$d['totalFacturas']}</td>
+        <td colspan='5'></td>
+        <td class='r'>$" . $n($d['totalCosto'], 2) . "</td>
+        <td></td>
+    </tr>
+    </tbody>
+</table>
+<div class='nota'>
+    <b>Cómo se calcula:</b> KM recorridos = KM de la última carga − KM de la primera carga del periodo.
+    Rendimiento = KM recorridos ÷ galones cargados en el periodo. Costo por km = costo total ÷ KM recorridos.
+    \"—\" indica que no hay KM suficientes registrados en las facturas para calcularlo.
+</div>";
 
-        $mpdf->setFooter("Página {PAGENO} de {nb}");
+        $mpdf->SetHTMLFooter("<table width='100%' style='font-size:7pt; color:#6b7280;'><tr><td>Generado el {$d['generado']}</td><td style='text-align:right;'>Página {PAGENO} de {nb}</td></tr></table>");
         $mpdf->WriteHTML($html, \Mpdf\HTMLParserMode::HTML_BODY);
-        $mpdf->Output(); // stream
+        $mpdf->Output('reporte_rendimiento.pdf', 'I');
+    }
+
+    public function generarExcelReporteRendimiento($desde, $hasta, $equipos)
+    {
+        $d = $this->datosRendimiento($desde, $hasta, $equipos);
+
+        return Excel::download(new \App\Exports\ReporteRendimientoExcel($d),
+            'reporte_rendimiento_' . $desde . '_al_' . $hasta . '.xlsx');
     }
 
 
@@ -2536,6 +2249,13 @@ class ReporteV2Controller extends Controller
 
 
 
+    /* =====================================================================
+     *  ACTA DE RECEPCIÓN PARCIAL — contrato LCB-008-2026SAN (id 3)
+     *  Los PDF (por distrito y general) conservan el formato aprobado.
+     *  El Excel usa datosActaRecepcion().
+     * ===================================================================== */
+
+    // Acta por distrito en PDF: formato aprobado, se deja tal como estaba
     public function reporteContratoDistritoSantaAnaNorteV4($desde, $hasta, $idcontrato, $iddistrito)
     {
         /* ==== MPDF ==== */
@@ -2752,14 +2472,15 @@ class ReporteV2Controller extends Controller
     ")
             ->first();
 
-        /* Totales del contrato por combustible (IDs fijos 11,12,13 en ContratosDetalle) */
+        /* Totales del contrato por combustible (1 = Diesel, 2 = Regular, 3 = Especial), del contrato seleccionado */
         $detalles = ContratosDetalle::where('id_contratos', $idcontrato)
-            ->whereIn('id', [14, 15, 16])
-            ->pluck('cantidad', 'id');
+            ->selectRaw('id_combustible, SUM(cantidad) as cantidad')
+            ->groupBy('id_combustible')
+            ->pluck('cantidad', 'id_combustible');
 
-        $contratoDiesel   = (float)($detalles[14] ?? 0); // 11 = Diesel
-        $contratoRegular  = (float)($detalles[15] ?? 0); // 12 = Regular
-        $contratoEspecial = (float)($detalles[16] ?? 0); // 13 = Especial
+        $contratoDiesel   = (float)($detalles[1] ?? 0);
+        $contratoRegular  = (float)($detalles[2] ?? 0);
+        $contratoEspecial = (float)($detalles[3] ?? 0);
 
         /** ==== CÁLCULOS Y FORMATEOS ==== */
         $galDiesel   = (float)($totPeriodo->gal_diesel ?? 0); // 10.000
@@ -2918,13 +2639,106 @@ class ReporteV2Controller extends Controller
 
 
 
+    public function excelActaRecepcionV4($desde, $hasta, $idcontrato, $iddistrito)
+    {
+        $datos = $this->datosActaRecepcion($desde, $hasta, $idcontrato, $iddistrito == '0' ? null : $iddistrito);
+        $nombre = 'acta_recepcion_' . ($datos['distrito'] ? Str::slug($datos['distrito']) : 'general') . '_' . $desde . '_al_' . $hasta . '.xlsx';
+
+        return Excel::download(new \App\Exports\ActaRecepcionExcel($datos), $nombre);
+    }
+
+    // $iddistrito = null → acta general (todos los distritos)
+    private function datosActaRecepcion($desde, $hasta, $idcontrato, $iddistrito)
+    {
+        $infoExtra    = Extras::find(1);
+        $infoContrato = Contratos::findOrFail($idcontrato);
+        $infoDistrito = $iddistrito ? Distritos::findOrFail($iddistrito) : null;
+
+        Carbon::setLocale('es');
+
+        // Periodo = rango pedido recortado a la vigencia del contrato
+        $inicioContrato = Carbon::parse($infoContrato->fecha_desde)->startOfDay();
+        $finContrato    = Carbon::parse($infoContrato->fecha_hasta)->endOfDay();
+        $fechaDesde     = Carbon::parse($desde)->startOfDay();
+        $fechaHasta     = Carbon::parse($hasta)->endOfDay();
+        $rangoIni = $inicioContrato->greaterThan($fechaDesde) ? $inicioContrato : $fechaDesde;
+        $rangoFin = $finContrato->lessThan($fechaHasta) ? $finContrato : $fechaHasta;
+
+        $generado   = Carbon::now('America/El_Salvador');
+        $textoFecha = mb_strtoupper($rangoIni->translatedFormat('j F')) . ' AL ' .
+            mb_strtoupper($rangoFin->translatedFormat('j \\D\\E F Y')) .
+            ' - Generado el: ' . $generado->translatedFormat('j \\d\\e F Y h:i A');
+
+        $nombres = [1 => 'DIESEL', 2 => 'REGULAR', 3 => 'ESPECIAL'];
+
+        // Recibido en el periodo (del distrito o de todos los distritos)
+        $periodo = Facturacion::whereNotNull('id_distrito')
+            ->when($iddistrito, function ($q) use ($iddistrito) { return $q->where('id_distrito', $iddistrito); })
+            ->whereBetween('fecha', [$rangoIni, $rangoFin])
+            ->selectRaw('id_tipocombustible, SUM(cantidad) as galones, SUM(ROUND(cantidad * unitario, 2)) as monto')
+            ->groupBy('id_tipocombustible')->get()->keyBy('id_tipocombustible');
+
+        // Acumulado de todo el contrato desde su inicio hasta el fin del periodo (para el restante)
+        $acumulado = Facturacion::whereNotNull('id_distrito')
+            ->whereBetween('fecha', [$inicioContrato, $rangoFin])
+            ->selectRaw('id_tipocombustible, SUM(cantidad) as galones, SUM(ROUND(cantidad * unitario, 2)) as monto')
+            ->groupBy('id_tipocombustible')->get()->keyBy('id_tipocombustible');
+
+        // Contratado por combustible (ya incluye los aumentos registrados)
+        $contratado = ContratosDetalle::where('id_contratos', $idcontrato)
+            ->selectRaw('id_combustible, SUM(cantidad) as galones, SUM(monto) as monto')
+            ->groupBy('id_combustible')->get()->keyBy('id_combustible');
+
+        $lineas = [];
+        $restantes = [];
+        $montoTotal = 0.0;
+        foreach ($nombres as $id => $nombre) {
+            $gal = (float) ($periodo[$id]->galones ?? 0);
+            $mon = round((float) ($periodo[$id]->monto ?? 0), 2);
+            $montoTotal += $mon;
+            $lineas[] = ['numero' => count($lineas) + 1, 'galones' => $gal, 'combustible' => $nombre, 'monto' => $mon];
+
+            $cGal = (float) ($contratado[$id]->galones ?? 0);
+            $cMon = (float) ($contratado[$id]->monto ?? 0);
+            $uGal = (float) ($acumulado[$id]->galones ?? 0);
+            $uMon = (float) ($acumulado[$id]->monto ?? 0);
+            $restantes[] = [
+                'combustible' => $nombre,
+                'contratado' => $cGal, 'consumido' => $uGal, 'restante' => $cGal - $uGal,
+                'monto_contratado' => $cMon, 'monto_consumido' => $uMon, 'monto_restante' => $cMon - $uMon,
+            ];
+        }
+
+        return [
+            'titulo'          => $infoDistrito ? 'Acta parcial — Distrito ' . $infoDistrito->nombre : 'Acta general',
+            'distrito'        => $infoDistrito->nombre ?? null,
+            'lugar'           => 'ALCALDÍA MUNICIPAL DE SANTA ANA NORTE' . ($infoDistrito ? ' (DISTRITO ' . $infoDistrito->nombre . ')' : '') . ' ' . $textoFecha,
+            'informacion'     => [
+                'Lugar, fecha y hora'                                => null, // se llena con 'lugar'
+                'Referencia y nombre del Proceso de Contratación'    => $infoContrato->proceso_ref . ' COMPRA DE COMBUSTIBLE PARA LOS DIFERENTES EQUIPOS DE LA MUNICIPALIDAD DE SANTA ANA NORTE',
+                'Número de contrato u orden de compra'               => 'N/A',
+                'Método de Contratación'                             => 'LICITACIÓN COMPETITIVA DE BIENES',
+                'Lugar de ejecución o de entrega'                    => 'INSTALACIONES DE LA ALCALDIA MUNICIPAL DE SANTA ANA NORTE',
+                'Nombre del contratista o consultor'                 => 'GICO, S.A. DE C.V.',
+                'Vigencia de la contratación'                        => 'SEIS MESES',
+                'Fecha de orden de inicio'                           => date('d-m-Y', strtotime($infoContrato->fecha_desde)),
+                'Número de recepción'                                => 'N/A',
+            ],
+            'administrador'   => $infoExtra->nombre3,
+            'proveedor'       => $infoContrato->proveedor,
+            'empresa'         => $infoContrato->empresa,
+            'lineas'          => $lineas,
+            'montoTotal'      => $montoTotal,
+            'restantes'       => $restantes,
+            'periodoTexto'    => $rangoIni->format('d-m-Y') . ' al ' . $rangoFin->format('d-m-Y'),
+            'generado'        => $generado->format('d-m-Y h:i A'),
+        ];
+    }
 
 
 
-
-
-
-    public function reporteContratoDistritoTodosSantaAnaNorteV4($desde, $hasta)
+    // Acta general en PDF: formato aprobado, se deja tal como estaba
+    public function reporteContratoDistritoTodosSantaAnaNorteV4($desde, $hasta, $idcontrato = 3)
     {
 
         /* ==== MPDF ==== */
@@ -2942,7 +2756,7 @@ class ReporteV2Controller extends Controller
         $pilaIdDistritos = $arrayDistritos->pluck('id')->all();
 
         /* ==== Contrato y Fechas ==== */
-        $infoContrato   = Contratos::findOrFail(3); // contrato general
+        $infoContrato   = Contratos::findOrFail($idcontrato); // contrato seleccionado
 
         $fechaActual = Carbon::now('America/El_Salvador')->format('d-m-Y h:i A');
 
@@ -3161,14 +2975,15 @@ class ReporteV2Controller extends Controller
         ")
             ->first();
 
-        // Totales de contrato (IDs fijos 11=Diésel, 12=Regular, 13=Especial)
-        $detalles = ContratosDetalle::where('id_contratos', 3)
-            ->whereIn('id', [14, 15, 16])
-            ->pluck('cantidad', 'id');
+        /* Totales del contrato por combustible (1 = Diesel, 2 = Regular, 3 = Especial), del contrato seleccionado */
+        $detalles = ContratosDetalle::where('id_contratos', $idcontrato)
+            ->selectRaw('id_combustible, SUM(cantidad) as cantidad')
+            ->groupBy('id_combustible')
+            ->pluck('cantidad', 'id_combustible');
 
-        $contratoDiesel   = (float)($detalles[14] ?? 0);
-        $contratoRegular  = (float)($detalles[15] ?? 0);
-        $contratoEspecial = (float)($detalles[16] ?? 0);
+        $contratoDiesel   = (float)($detalles[1] ?? 0);
+        $contratoRegular  = (float)($detalles[2] ?? 0);
+        $contratoEspecial = (float)($detalles[3] ?? 0);
 
         /* ==== CÁLCULOS ==== */
 
@@ -3331,17 +3146,5 @@ class ReporteV2Controller extends Controller
         $mpdf->WriteHTML($tabla, 2);
         $mpdf->Output();
     }
-
-
-
-
-
-
-
-
-
-
-
-
 
 }

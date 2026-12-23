@@ -1,7 +1,8 @@
-@extends('backend.menus.superior')
+@extends('backend.layouts.app')
 
-@section('content-admin-css')
-    <link href="{{ asset('css/adminlte.min.css') }}" type="text/css" rel="stylesheet" />
+@section('title', 'Dashboard')
+
+@section('css')
     <link href="{{ asset('css/toastr.min.css') }}" type="text/css" rel="stylesheet" />
     <style>
         .fila-totales > [class*="col-"] { padding-left: 5px; padding-right: 5px; }
@@ -18,6 +19,8 @@
         .tabla-consumo tfoot td { font-weight: bold; background: #f8f9fa; }
     </style>
 @stop
+
+@section('content')
 
 <section class="content-header">
     <div class="container-fluid"></div>
@@ -44,16 +47,20 @@
                             @endforeach
                         </select>
 
-                        <div class="row mt-3">
-                            <div class="col-md-6">
-                                <label>Desde (opcional)</label>
-                                <input type="date" class="form-control" id="fecha-desde" onchange="cargarContrato()">
+                        <form class="row mt-3 align-items-end" onsubmit="event.preventDefault(); filtrarFechas();">
+                            <div class="col-md-4 form-group mb-md-0">
+                                <label for="fecha-desde">Desde (opcional)</label>
+                                <input type="date" class="form-control" id="fecha-desde">
                             </div>
-                            <div class="col-md-6">
-                                <label>Hasta (opcional)</label>
-                                <input type="date" class="form-control" id="fecha-hasta" onchange="cargarContrato()">
+                            <div class="col-md-4 form-group mb-md-0">
+                                <label for="fecha-hasta">Hasta (opcional)</label>
+                                <input type="date" class="form-control" id="fecha-hasta">
                             </div>
-                        </div>
+                            <div class="col-md-4 form-group mb-0 d-flex">
+                                <button type="submit" class="btn btn-primary mr-2"><i class="fas fa-filter mr-1"></i> Filtrar</button>
+                                <button type="button" class="btn btn-light border" onclick="limpiarFechas()"><i class="fas fa-eraser mr-1"></i> Limpiar</button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             </div>
@@ -189,8 +196,8 @@
     </div>
 </section>
 
-@extends('backend.menus.footerjs')
-@section('archivos-js')
+@stop
+@section('js')
 
     <script src="{{ asset('js/toastr.min.js') }}" type="text/javascript"></script>
     <script src="{{ asset('js/axios.min.js') }}" type="text/javascript"></script>
@@ -213,6 +220,28 @@
 
         function colorPct(p){
             return p >= 90 ? 'badge-danger' : (p >= 70 ? 'badge-warning' : 'badge-success');
+        }
+
+        // Las fechas solo se aplican al pulsar Filtrar
+        function filtrarFechas(){
+            var desde = document.getElementById('fecha-desde').value;
+            var hasta = document.getElementById('fecha-hasta').value;
+
+            if(document.getElementById('select-contrato').value === ''){
+                toastr.error('Seleccione un contrato');
+                return;
+            }
+            if(desde !== '' && hasta !== '' && hasta < desde){
+                toastr.error('La fecha hasta no puede ser menor que la fecha desde');
+                return;
+            }
+            cargarContrato();
+        }
+
+        function limpiarFechas(){
+            document.getElementById('fecha-desde').value = '';
+            document.getElementById('fecha-hasta').value = '';
+            cargarContrato();
         }
 
         function cargarContrato(){

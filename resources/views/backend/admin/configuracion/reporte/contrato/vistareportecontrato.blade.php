@@ -1,381 +1,221 @@
-@extends('backend.menus.superior')
+@extends('backend.layouts.app')
 
-@section('content-admin-css')
-    <link href="{{ asset('css/adminlte.min.css') }}" type="text/css" rel="stylesheet" />
-    <link href="{{ asset('css/dataTables.bootstrap4.css') }}" type="text/css" rel="stylesheet" />
+@section('title', 'Reporte de Contrato')
+
+@section('css')
     <link href="{{ asset('css/toastr.min.css') }}" type="text/css" rel="stylesheet" />
-    <link href="{{ asset('css/select2.min.css') }}" type="text/css" rel="stylesheet">
-    <link href="{{ asset('css/select2-bootstrap-5-theme.min.css') }}" type="text/css" rel="stylesheet">
-    <link href="{{ asset('css/estiloToggle.css') }}" type="text/css" rel="stylesheet" />
+    <link href="{{ asset('css/tablas-admin.css') }}?v={{ filemtime(public_path('css/tablas-admin.css')) }}" rel="stylesheet">
 @stop
 
-<section class="content-header">
-    <div class="container-fluid">
+@section('content_header')
+    <div class="encabezado-admin">
+        <h1 class="m-0">Acta de Recepción</h1>
+        <p class="text-muted mb-0">Genera el acta de recepción de un contrato para un distrito o para todos. Las fechas deben estar dentro de la vigencia del contrato.</p>
     </div>
-</section>
+@stop
 
-<section class="content">
-    <div class="container-fluid" style="margin-left: 15px">
-        <div class="row">
-            <div class="col-md-6">
-                <div class="card card-gray-dark">
-                    <div class="card-header">
-                        <h3 class="card-title">Generar Acta de Recepción</h3>
-                    </div>
-                    <form id="formulario-nuevo">
-                        <div class="card-body">
-
-                            <div class="row">
+@section('content')
+    <section class="content">
+        <div class="container-fluid">
+            <div class="row">
+                <div class="col-lg-7 col-xl-6">
+                    <div class="card tarjeta-admin reporte-admin">
+                        <div class="card-header"><h3 class="card-title mb-0"><i class="fas fa-file-signature mr-1 text-muted"></i> Datos del acta</h3></div>
+                        <form id="formulario-nuevo" onsubmit="event.preventDefault(); reportePdf();">
+                            <div class="card-body filtros-admin">
+                                <p class="seccion-form">Contrato</p>
                                 <div class="form-group">
-                                    <label>Desde</label>
-                                    <input type="date" class="form-control" id="fecha-desde">
+                                    <label for="select-contrato">Proceso de referencia <span class="text-danger">*</span></label>
+                                    <select class="form-control" id="select-contrato" onchange="infoContrato(this)">
+                                        <option value="" selected>Seleccionar contrato</option>
+                                        @foreach($arrayContrato as $dato)
+                                            <option value="{{ $dato->id }}">{{ $dato->proceso_ref }}</option>
+                                        @endforeach
+                                    </select>
                                 </div>
 
-                                <div class="form-group" style="margin-left: 15px">
-                                    <label>Hasta</label>
-                                    <input type="date" class="form-control" id="fecha-hasta">
-                                </div>
-                            </div>
-
-                            <div class="form-group" style="width: 50%">
-                                <label>Proceso Referencia</label>
-
-                                <select class="form-control" id="select-contrato" onchange="infoContrato(this)">
-                                    <option value="" selected>Seleccionar Contrato</option>
-                                    @foreach($arrayContrato as $dato)
-                                        <option value="{{ $dato->id }}">{{ $dato->proceso_ref }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-
-                            <div class="form-group" style="width: 50%" id="bloque-select">
-                                <label>Distrito</label>
-
-                                <select class="form-control" id="select-distrito">
-                                    @foreach($arrayDistrito as $dato)
-                                        <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-
-
-                            <div class="form-group" id="bloque-toggle">
-                                <label>Todos los Distritos</label><br>
-                                <label class="switch" style="margin-top:10px">
-                                    <input type="checkbox" id="check-distritos">
-                                    <div class="slider round">
-                                        <span class="on">SI</span>
-                                        <span class="off">NO</span>
+                                <p class="seccion-form">Periodo</p>
+                                <div class="row">
+                                    <div class="col-sm-6 form-group mb-2">
+                                        <label for="fecha-desde">Desde <span class="text-danger">*</span></label>
+                                        <input type="date" class="form-control" id="fecha-desde">
                                     </div>
-                                </label>
-                            </div>
+                                    <div class="col-sm-6 form-group mb-2">
+                                        <label for="fecha-hasta">Hasta <span class="text-danger">*</span></label>
+                                        <input type="date" class="form-control" id="fecha-hasta">
+                                    </div>
+                                </div>
+                                <div class="rapidos mb-3">
+                                    <span class="text-muted small mr-1">Rápido:</span>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('mes')">Este mes</button>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('mesAnterior')">Mes anterior</button>
+                                    <button type="button" class="btn btn-light border" onclick="vigenciaCompleta()">Toda la vigencia</button>
+                                </div>
 
-
-
-                        </div>
-
-                        <div class="card-footer" style="float: right;">
-                            <button type="button" onclick="reportePdf()" class="btn" style="margin-left: 15px; border-color: black; border-radius: 0.1px;">
-                                <img src="{{ asset('images/logopdf.png') }}" width="55px" height="55px">
-                                Generar PDF
-                            </button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-
-            <div class="col-md-6">
-                <div class="card card-gray-dark">
-                    <div class="card-header">
-                        <h3 class="card-title">Información de Contrato</h3>
-                    </div>
-                    <form id="formulario-info-contrato">
-                        <div class="card-body">
-
-                            <div class="row">
+                                <p class="seccion-form">Distrito</p>
                                 <div class="form-group">
-                                    <label>Desde</label>
-                                    <input type="date" disabled class="form-control" id="fecha-desde-contrato">
+                                    <div class="custom-control custom-switch">
+                                        <input type="checkbox" class="custom-control-input" id="check-distritos" onchange="cambiarTodos()">
+                                        <label class="custom-control-label" for="check-distritos">Todos los distritos (acta general)</label>
+                                    </div>
                                 </div>
-
-                                <div class="form-group" style="margin-left: 15px">
-                                    <label>Hasta</label>
-                                    <input type="date" disabled class="form-control" id="fecha-hasta-contrato">
+                                <div class="form-group mb-0" id="bloque-select">
+                                    <label for="select-distrito">Distrito</label>
+                                    <select class="form-control" id="select-distrito">
+                                        @foreach($arrayDistrito as $dato)
+                                            <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
+                                        @endforeach
+                                    </select>
                                 </div>
                             </div>
-
-                            <div class="form-group">
-                                <label>Proveedor</label>
-                                <input type="text" disabled class="form-control" id="proveedor-contrato">
+                            <div class="card-footer">
+                                <button type="button" class="btn btn-success d-none" id="btn-excel" onclick="reporteExcel()"><i class="fas fa-file-excel mr-1"></i> Generar Excel</button>
+                                <button type="submit" class="btn btn-danger"><i class="fas fa-file-pdf mr-1"></i> Generar PDF</button>
                             </div>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="col-lg-5 col-xl-4">
+                    <div class="card tarjeta-admin">
+                        <div class="card-header"><h3 class="card-title mb-0"><i class="fas fa-info-circle mr-1 text-muted"></i> Información del contrato</h3></div>
+                        <div class="card-body">
+                            <p class="text-muted mb-0" id="info-vacia">Seleccione un contrato para ver su proveedor y vigencia.</p>
+                            <dl class="ficha-contrato mb-0 d-none" id="info-contrato">
+                                <dt>Proveedor</dt>
+                                <dd id="proveedor-contrato"></dd>
+                                <dt>Proceso</dt>
+                                <dd id="proceso-contrato"></dd>
+                                <dt>Vigencia</dt>
+                                <dd id="vigencia-contrato"></dd>
+                            </dl>
+                            <input type="hidden" id="fecha-desde-contrato">
+                            <input type="hidden" id="fecha-hasta-contrato">
                         </div>
-
-
-                    </form>
+                    </div>
                 </div>
             </div>
-
-
-
         </div>
-    </div>
-</section>
+    </section>
+@stop
 
-
-@extends('backend.menus.footerjs')
-@section('archivos-js')
-
-    <script src="{{ asset('js/jquery.dataTables.js') }}" type="text/javascript"></script>
-    <script src="{{ asset('js/dataTables.bootstrap4.js') }}" type="text/javascript"></script>
-
+@section('js')
     <script src="{{ asset('js/toastr.min.js') }}" type="text/javascript"></script>
     <script src="{{ asset('js/axios.min.js') }}" type="text/javascript"></script>
     <script src="{{ asset('js/sweetalert2.all.min.js') }}"></script>
     <script src="{{ asset('js/alertaPersonalizada.js') }}"></script>
-    <script src="{{ asset('js/select2.min.js') }}" type="text/javascript"></script>
+    <script src="{{ asset('js/rango-fechas.js') }}?v={{ filemtime(public_path('js/rango-fechas.js')) }}"></script>
 
     <script>
-        $(document).ready(function() {
-
-
-        });
-
-    </script>
-
-    <script>
-
-        // EL CONTRATO (ACTA GENERAL) VA A DECIR: ALCALDIA SANTA ANA NORTE
-
-
-        function infoContrato(e){
-            let id = $(e).val();
-            document.getElementById("formulario-info-contrato").reset();
-
-            if(id === ''){
-                return
+        // Cada contrato tiene su propio formato de acta (EL ACTA GENERAL DICE: ALCALDIA SANTA ANA NORTE)
+        var actas = {
+            '1': {
+                distrito: "{{ URL::to('admin/reportev2/contrato/info') }}",
+                todos: function (desde, hasta, contrato) { return "{{ URL::to('admin/reportev2/contrato/infotodos') }}/" + desde + "/" + hasta + "/" + contrato; }
+            },
+            '2': {
+                distrito: "{{ URL::to('admin/reportev3/contrato') }}",
+                todos: function (desde, hasta) { return "{{ URL::to('admin/reportev3/contrato/actageneral') }}/" + desde + "/" + hasta; }
+            },
+            '3': {
+                distrito: "{{ URL::to('admin/reportev4/contrato') }}",
+                todos: function (desde, hasta, contrato) { return "{{ URL::to('admin/reportev4/contrato/actageneral') }}/" + desde + "/" + hasta + "/" + contrato; },
+                excel: "{{ URL::to('admin/reportev4/contrato/excel') }}"
             }
+        };
+
+        // Los contratos nuevos usan el formato actual del acta (el del contrato 3)
+        function formatoActa(id) {
+            if (id === '') { return null; }
+            return actas[id] || actas['3'];
+        }
+
+        function fechaTexto(f) {
+            if (!f) { return ''; }
+            var p = f.split('-');
+            return p[2] + '-' + p[1] + '-' + p[0];
+        }
+
+        function cambiarTodos() {
+            $('#bloque-select').toggleClass('d-none', $('#check-distritos').is(':checked'));
+        }
+
+        function vigenciaCompleta() {
+            var desde = $('#fecha-desde-contrato').val(), hasta = $('#fecha-hasta-contrato').val();
+            if (desde === '') { toastr.info('Primero seleccione un contrato'); return; }
+            $('#fecha-desde').val(desde);
+            $('#fecha-hasta').val(hasta);
+        }
+
+        function infoContrato(e) {
+            var id = $(e).val();
+            $('#fecha-desde-contrato, #fecha-hasta-contrato').val('');
+            $('#info-contrato').addClass('d-none');
+            $('#info-vacia').removeClass('d-none');
+
+            $('#btn-excel').toggleClass('d-none', !(formatoActa(id) && formatoActa(id).excel));
+            if (id === '') { return; }
             openLoading();
 
-            axios.post(url+'/contratos/informacion',{
-                'id': id
-            })
+            axios.post(url + '/contratos/informacion', { 'id': id })
                 .then((response) => {
                     closeLoading();
-                    if(response.data.success === 1){
+                    if (response.data.success === 1) {
+                        var c = response.data.info;
+                        $('#fecha-desde-contrato').val(c.fecha_desde);
+                        $('#fecha-hasta-contrato').val(c.fecha_hasta);
+                        $('#proveedor-contrato').text(c.proveedor || '—');
+                        $('#proceso-contrato').text(c.nombre_proceso || '—');
+                        $('#vigencia-contrato').text(fechaTexto(c.fecha_desde) + ' al ' + fechaTexto(c.fecha_hasta));
+                        $('#info-vacia').addClass('d-none');
+                        $('#info-contrato').removeClass('d-none');
 
-                        $('#fecha-desde-contrato').val(response.data.info.fecha_desde);
-                        $('#fecha-hasta-contrato').val(response.data.info.fecha_hasta);
-                        $('#proveedor-contrato').val(response.data.info.proveedor);
-                    }else{
+                    } else {
                         toastr.error('Información no encontrada');
                     }
-
                 })
-                .catch((error) => {
+                .catch(() => {
                     closeLoading();
                     toastr.error('Información no encontrada');
                 });
         }
 
+        // Valida contrato y fechas; devuelve los datos o null
+        function datosActa() {
+            var contrato = $('#select-contrato').val();
 
+            if (contrato === '') { toastr.error('Contrato es requerido'); return null; }
+            if (!validarRango()) { return null; }
 
-        function reportePdf(){
+            var desde = $('#fecha-desde').val(), hasta = $('#fecha-hasta').val();
+            var desdeContrato = $('#fecha-desde-contrato').val(), hastaContrato = $('#fecha-hasta-contrato').val();
 
-            // DIVISION PARA SEGUN TIPO DE REPORTE
-            var contrato = document.getElementById('select-contrato').value;
-
-            if(contrato === '1'){ // ID CONTRATO
-                reportePdfContratoID1()
-            }else if(contrato === '2'){ // ID CONTRATO
-                reportePdfContratoID2()
+            if (desdeContrato !== '' && desde < desdeContrato) {
+                toastr.error('La fecha desde no puede ser menor al inicio del contrato (' + fechaTexto(desdeContrato) + ')');
+                return null;
             }
-            else if( contrato === '3'){ // ID CONTRATO
-                reportePdfContratoID3()
+            if (hastaContrato !== '' && hasta > hastaContrato) {
+                toastr.error('La fecha hasta no puede ser mayor al fin del contrato (' + fechaTexto(hastaContrato) + ')');
+                return null;
+            }
+            return { contrato: contrato, desde: desde, hasta: hasta, todos: $('#check-distritos').is(':checked'), distrito: $('#select-distrito').val() };
+        }
+
+        function reportePdf() {
+            var d = datosActa();
+            if (!d) { return; }
+
+            if (d.todos) {
+                window.open(formatoActa(d.contrato).todos(d.desde, d.hasta, d.contrato));
+            } else {
+                window.open(formatoActa(d.contrato).distrito + "/" + d.desde + "/" + d.hasta + "/" + d.contrato + "/" + d.distrito);
             }
         }
 
-
-        function reportePdfContratoID1(){
-            var contrato = document.getElementById('select-contrato').value;
-            var fechadesde = document.getElementById('fecha-desde').value;
-            var fechahasta = document.getElementById('fecha-hasta').value;
-            var distrito = document.getElementById('select-distrito').value;
-
-
-            var checkboxDistrito = document.getElementById('check-distritos');
-            var valorCheckboxDistrito = checkboxDistrito.checked ? 1 : 0;
-
-
-            if(fechadesde === ''){
-                toastr.error('Fecha desde es requerido');
-                return;
-            }
-
-            if(fechahasta === ''){
-                toastr.error('Fecha hasta es requerido');
-                return;
-            }
-
-            if(contrato === ''){
-                toastr.error('Contrato es requerido');
-                return
-            }
-
-            // Convertir a objetos Date para comparar
-            let dateDesde = new Date(fechadesde);
-            let dateHasta = new Date(fechahasta);
-
-            if (dateHasta < dateDesde) {
-                toastr.error('La Fecha Hasta no puede ser menor que la Fecha Desde');
-                return;
-            }
-
-            var fechadesdeContrato = document.getElementById('fecha-desde-contrato').value;
-            var fechahastaContrato = document.getElementById('fecha-hasta-contrato').value;
-            let fechadesdeContratoDate = new Date(fechadesdeContrato);
-            let fechahastaContratoDate = new Date(fechahastaContrato);
-            // LA FECHA DESDE NO PUEDE SER MENOR A LA DEL CONTRATO
-            if(dateDesde < fechadesdeContratoDate){
-                toastr.error('Fecha DESDE no puede ser menor a la del Contrato');
-                return
-            }
-
-            // LA FECHA HASTA NO PUEDE SER MAYOR A LA DEL CONTRATO
-            if(dateHasta > fechahastaContratoDate){
-                toastr.error('Fecha HASTA no puede ser menor a la del fecha HASTA del Contrato');
-                return
-            }
-
-            if(valorCheckboxDistrito === 1){
-                window.open("{{ URL::to('admin/reportev2/contrato/infotodos') }}/" +
-                    fechadesde + "/" + fechahasta + "/" + contrato);
-            }else{
-                window.open("{{ URL::to('admin/reportev2/contrato/info') }}/" +
-                    fechadesde + "/" + fechahasta + "/" + contrato + "/" + distrito);
-            }
+        function reporteExcel() {
+            var d = datosActa();
+            if (!d || !formatoActa(d.contrato).excel) { return; }
+            window.location.href = formatoActa(d.contrato).excel + "/" + d.desde + "/" + d.hasta + "/" + d.contrato + "/" + (d.todos ? 0 : d.distrito);
         }
-
-
-        // CONTRATO ID 2
-        function reportePdfContratoID2(){
-            var contrato = document.getElementById('select-contrato').value;
-            var fechadesde = document.getElementById('fecha-desde').value;
-            var fechahasta = document.getElementById('fecha-hasta').value;
-            var distrito = document.getElementById('select-distrito').value; // metapan/masahuat/textis
-
-            var checkboxDistrito = document.getElementById('check-distritos');
-            var valorCheckboxDistrito = checkboxDistrito.checked ? 1 : 0;
-
-
-            if(fechadesde === ''){
-                toastr.error('Fecha desde es requerido');
-                return;
-            }
-
-            if(fechahasta === ''){
-                toastr.error('Fecha hasta es requerido');
-                return;
-            }
-
-            // Convertir a objetos Date para comparar
-            let dateDesde = new Date(fechadesde);
-            let dateHasta = new Date(fechahasta);
-
-            if (dateHasta < dateDesde) {
-                toastr.error('La Fecha Hasta no puede ser menor que la Fecha Desde');
-                return;
-            }
-
-            var fechadesdeContrato = document.getElementById('fecha-desde-contrato').value;
-            var fechahastaContrato = document.getElementById('fecha-hasta-contrato').value;
-            let fechadesdeContratoDate = new Date(fechadesdeContrato);
-            let fechahastaContratoDate = new Date(fechahastaContrato);
-            // LA FECHA DESDE NO PUEDE SER MENOR A LA DEL CONTRATO
-            if(dateDesde < fechadesdeContratoDate){
-                toastr.error('Fecha DESDE no puede ser menor a la del Contrato');
-                return
-            }
-
-            // LA FECHA HASTA NO PUEDE SER MAYOR A LA DEL CONTRATO
-            if(dateHasta > fechahastaContratoDate){
-                toastr.error('Fecha HASTA no puede ser menor a la del fecha HASTA del Contrato');
-                return
-            }
-
-
-            if(valorCheckboxDistrito === 1){
-                // ACTA GENERAL TODOS
-                window.open("{{ URL::to('admin/reportev3/contrato/actageneral') }}/" + fechadesde + "/" + fechahasta);
-            }else{
-                // POR SEPARADO
-                window.open("{{ URL::to('admin/reportev3/contrato') }}/" +
-                    fechadesde + "/" + fechahasta + "/" + contrato + "/" + distrito);
-            }
-        }
-
-
-        // CONTRATO ID 3
-        function reportePdfContratoID3(){
-            var contrato = document.getElementById('select-contrato').value;
-            var fechadesde = document.getElementById('fecha-desde').value;
-            var fechahasta = document.getElementById('fecha-hasta').value;
-            var distrito = document.getElementById('select-distrito').value; // metapan/masahuat/textis
-
-            var checkboxDistrito = document.getElementById('check-distritos');
-            var valorCheckboxDistrito = checkboxDistrito.checked ? 1 : 0;
-
-
-            if(fechadesde === ''){
-                toastr.error('Fecha desde es requerido');
-                return;
-            }
-
-            if(fechahasta === ''){
-                toastr.error('Fecha hasta es requerido');
-                return;
-            }
-
-            // Convertir a objetos Date para comparar
-            let dateDesde = new Date(fechadesde);
-            let dateHasta = new Date(fechahasta);
-
-            if (dateHasta < dateDesde) {
-                toastr.error('La Fecha Hasta no puede ser menor que la Fecha Desde');
-                return;
-            }
-
-            var fechadesdeContrato = document.getElementById('fecha-desde-contrato').value;
-            var fechahastaContrato = document.getElementById('fecha-hasta-contrato').value;
-            let fechadesdeContratoDate = new Date(fechadesdeContrato);
-            let fechahastaContratoDate = new Date(fechahastaContrato);
-            // LA FECHA DESDE NO PUEDE SER MENOR A LA DEL CONTRATO
-            if(dateDesde < fechadesdeContratoDate){
-                toastr.error('Fecha DESDE no puede ser menor a la del Contrato');
-                return
-            }
-
-            // LA FECHA HASTA NO PUEDE SER MAYOR A LA DEL CONTRATO
-            if(dateHasta > fechahastaContratoDate){
-                toastr.error('Fecha HASTA no puede ser menor a la del fecha HASTA del Contrato');
-                return
-            }
-
-
-            if(valorCheckboxDistrito === 1){
-                // ACTA GENERAL TODOS
-                window.open("{{ URL::to('admin/reportev4/contrato/actageneral') }}/" + fechadesde + "/" + fechahasta);
-            }else{
-                // POR SEPARADO
-                window.open("{{ URL::to('admin/reportev4/contrato') }}/" +
-                    fechadesde + "/" + fechahasta + "/" + contrato + "/" + distrito);
-            }
-        }
-
-
     </script>
-
-
-
 @stop

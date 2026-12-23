@@ -1,138 +1,111 @@
-@extends('backend.menus.superior')
+@extends('backend.layouts.app')
 
-@section('content-admin-css')
-    <link href="{{ asset('css/adminlte.min.css') }}" type="text/css" rel="stylesheet" />
-    <link href="{{ asset('css/dataTables.bootstrap4.css') }}" type="text/css" rel="stylesheet" />
+@section('title', 'Reporte de Rendimiento')
+
+@section('css')
     <link href="{{ asset('css/toastr.min.css') }}" type="text/css" rel="stylesheet" />
     <link href="{{ asset('css/select2.min.css') }}" type="text/css" rel="stylesheet">
     <link href="{{ asset('css/select2-bootstrap-5-theme.min.css') }}" type="text/css" rel="stylesheet">
+    <link href="{{ asset('css/tablas-admin.css') }}?v={{ filemtime(public_path('css/tablas-admin.css')) }}" rel="stylesheet">
 @stop
 
-<section class="content-header">
-    <div class="container-fluid">
+@section('content_header')
+    <div class="encabezado-admin">
+        <h1 class="m-0">Reporte de Rendimiento</h1>
+        <p class="text-muted mb-0">Kilómetros recorridos por galón de los equipos elegidos, según el KM registrado en cada factura del rango de fechas. En PDF o Excel (con el detalle de cada carga).</p>
     </div>
-</section>
+@stop
 
-<section class="content">
-    <div class="container-fluid" style="margin-left: 15px">
-        <div class="row">
-            <div class="col-md-6">
-                <div class="card card-gray-dark">
-                    <div class="card-header">
-                        <h3 class="card-title">Reporte Rendimiento</h3>
+@section('content')
+    <section class="content">
+        <div class="container-fluid">
+            <div class="row">
+                <div class="col-lg-8 col-xl-6">
+                    <div class="card tarjeta-admin reporte-admin">
+                        <div class="card-header"><h3 class="card-title mb-0"><i class="fas fa-tachometer-alt mr-1 text-muted"></i> Filtros del reporte</h3></div>
+                        <form id="formulario-nuevo" onsubmit="event.preventDefault(); reportePdf();">
+                            <div class="card-body filtros-admin">
+                                <p class="seccion-form">Periodo</p>
+                                <div class="row">
+                                    <div class="col-sm-6 form-group mb-2">
+                                        <label for="fecha-desde">Desde <span class="text-danger">*</span></label>
+                                        <input type="date" class="form-control" id="fecha-desde">
+                                    </div>
+                                    <div class="col-sm-6 form-group mb-2">
+                                        <label for="fecha-hasta">Hasta <span class="text-danger">*</span></label>
+                                        <input type="date" class="form-control" id="fecha-hasta">
+                                    </div>
+                                </div>
+                                <div class="rapidos mb-3">
+                                    <span class="text-muted small mr-1">Rápido:</span>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('hoy')">Hoy</button>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('mes')">Este mes</button>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('mesAnterior')">Mes anterior</button>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('anio')">Este año</button>
+                                </div>
+
+                                <p class="seccion-form">Equipos</p>
+                                <div class="form-group mb-0">
+                                    <label for="select-equipos">Equipos <span class="text-danger">*</span></label>
+                                    <select class="form-control" id="select-equipos" name="equipos[]" multiple>
+                                        @foreach($arrayEquipos as $dato)
+                                            <option value="{{ $dato->id }}">{{ $dato->nombre }}{{ $dato->placa ? ' — ' . $dato->placa : '' }}</option>
+                                        @endforeach
+                                    </select>
+                                    <div class="ayuda">Puede elegir varios. Escriba el número o la placa para buscar.</div>
+                                </div>
+                            </div>
+                            <div class="card-footer">
+                                <button type="button" class="btn btn-light border" onclick="limpiar()"><i class="fas fa-eraser mr-1"></i> Limpiar</button>
+                                <button type="button" class="btn btn-success" onclick="reporteExcel()"><i class="fas fa-file-excel mr-1"></i> Generar Excel</button>
+                                <button type="submit" class="btn btn-danger"><i class="fas fa-file-pdf mr-1"></i> Generar PDF</button>
+                            </div>
+                        </form>
                     </div>
-                    <form id="formulario-nuevo">
-                        <div class="card-body">
-
-                            <div class="row">
-                                <div class="form-group">
-                                    <label>Desde</label>
-                                    <input type="date" class="form-control" id="fecha-desde">
-                                </div>
-
-                                <div class="form-group" style="margin-left: 15px">
-                                    <label>Hasta</label>
-                                    <input type="date" class="form-control" id="fecha-hasta">
-                                </div>
-                            </div>
-
-                            <div class="form-group" style="width: 50%">
-                                <label>Equipo</label>
-                                <select class="form-control" id="select-equipos" name="equipos[]" multiple>
-                                    @foreach($arrayEquipos as $dato)
-                                        <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-                        </div>
-
-                        <div class="card-footer" style="float: right;">
-                            <button type="button" onclick="reportePdf()" class="btn" style="margin-left: 15px; border-color: black; border-radius: 0.1px;">
-                                <img src="{{ asset('images/logopdf.png') }}" width="55px" height="55px">
-                                Generar PDF
-                            </button>
-                        </div>
-                    </form>
                 </div>
-
             </div>
-
         </div>
-    </div>
-</section>
+    </section>
+@stop
 
-
-@extends('backend.menus.footerjs')
-@section('archivos-js')
-
-    <script src="{{ asset('js/jquery.dataTables.js') }}" type="text/javascript"></script>
-    <script src="{{ asset('js/dataTables.bootstrap4.js') }}" type="text/javascript"></script>
-
+@section('js')
     <script src="{{ asset('js/toastr.min.js') }}" type="text/javascript"></script>
-    <script src="{{ asset('js/axios.min.js') }}" type="text/javascript"></script>
-    <script src="{{ asset('js/sweetalert2.all.min.js') }}"></script>
-    <script src="{{ asset('js/alertaPersonalizada.js') }}"></script>
     <script src="{{ asset('js/select2.min.js') }}" type="text/javascript"></script>
+    <script src="{{ asset('js/rango-fechas.js') }}?v={{ filemtime(public_path('js/rango-fechas.js')) }}"></script>
 
     <script>
-        $(document).ready(function() {
-
-            $(document).ready(function() {
-                $('#select-equipos').select2({
-                    theme: "bootstrap-5",
-                    language: {
-                        noResults: function(){
-                            return "Búsqueda no encontrada";
-                        }
-                    },
-                    width: '100%'
-                });
+        $(document).ready(function () {
+            $('#select-equipos').select2({
+                theme: "bootstrap-5",
+                placeholder: 'Seleccione uno o más equipos',
+                language: { noResults: function () { return "Búsqueda no encontrada"; } },
+                width: '100%'
             });
         });
 
-    </script>
-
-    <script>
-
-        function reportePdf(){
-
-            var fechadesde = document.getElementById('fecha-desde').value;
-            var fechahasta = document.getElementById('fecha-hasta').value;
-            var equipos    = $('#select-equipos').val(); // ← array de IDs seleccionados
-
-            if (fechadesde === '') {
-                toastr.error('Fecha desde es requerido');
-                return;
-            }
-
-            if (fechahasta === '') {
-                toastr.error('Fecha hasta es requerido');
-                return;
-            }
-
-            // Validar que al menos un equipo esté seleccionado
-            if (!equipos || equipos.length === 0) {
-                toastr.error('Debes seleccionar al menos un equipo');
-                return;
-            }
-
-            // === BLOQUEO DE FECHAS ===
-            var desde = new Date(fechadesde);
-            var hasta = new Date(fechahasta);
-
-            if (hasta < desde) {
-                toastr.error('La fecha hasta no puede ser menor que la fecha desde');
-                return;
-            }
-
-            // Convertimos el array [1,3,5] en "1,3,5"
-            var equiposStr = equipos.join(',');
-
-            window.open("{{ URL::to('admin/reporte/pdf/rendimiento') }}/" +
-                fechadesde + "/" + fechahasta + "/" + equiposStr);
+        function limpiar() {
+            document.getElementById('formulario-nuevo').reset();
+            $('#select-equipos').val(null).trigger('change');
         }
 
-    </script>
+        function parametros() {
+            if (!validarRango()) { return null; }
+            var equipos = $('#select-equipos').val();
+            if (!equipos || equipos.length === 0) {
+                toastr.error('Debe seleccionar al menos un equipo');
+                return null;
+            }
+            return "/" + $('#fecha-desde').val() + "/" + $('#fecha-hasta').val() + "/" + equipos.join(',');
+        }
 
+        function reportePdf() {
+            var p = parametros();
+            if (p) { window.open("{{ URL::to('admin/reporte/pdf/rendimiento') }}" + p); }
+        }
+
+        function reporteExcel() {
+            var p = parametros();
+            if (p) { window.location.href = "{{ URL::to('admin/reporte/excel/rendimiento') }}" + p; }
+        }
+    </script>
 @stop

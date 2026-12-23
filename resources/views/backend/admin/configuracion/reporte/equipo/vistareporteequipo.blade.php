@@ -1,146 +1,137 @@
-@extends('backend.menus.superior')
+@extends('backend.layouts.app')
 
-@section('content-admin-css')
-    <link href="{{ asset('css/adminlte.min.css') }}" type="text/css" rel="stylesheet" />
-    <link href="{{ asset('css/dataTables.bootstrap4.css') }}" type="text/css" rel="stylesheet" />
+@section('title', 'Reporte de Equipos')
+
+@section('css')
     <link href="{{ asset('css/toastr.min.css') }}" type="text/css" rel="stylesheet" />
     <link href="{{ asset('css/select2.min.css') }}" type="text/css" rel="stylesheet">
     <link href="{{ asset('css/select2-bootstrap-5-theme.min.css') }}" type="text/css" rel="stylesheet">
+    <link href="{{ asset('css/tablas-admin.css') }}?v={{ filemtime(public_path('css/tablas-admin.css')) }}" rel="stylesheet">
 @stop
 
-<section class="content-header">
-    <div class="container-fluid"></div>
-</section>
+@section('content_header')
+    <div class="encabezado-admin">
+        <h1 class="m-0">Reporte de Equipos</h1>
+        <p class="text-muted mb-0">Detalle de las facturas de cada equipo en un rango de fechas, en PDF o Excel. Deje "Todos" para no filtrar.</p>
+    </div>
+@stop
 
-<section class="content">
-    <div class="container-fluid" style="margin-left: 15px">
-        <div class="row">
-            <div class="col-md-6">
-                <div class="card card-gray-dark">
-                    <div class="card-header">
-                        <h3 class="card-title">Reporte por Equipo</h3>
+@section('content')
+    <section class="content">
+        <div class="container-fluid">
+            <div class="row">
+                <div class="col-lg-8 col-xl-6">
+                    <div class="card tarjeta-admin reporte-admin">
+                        <div class="card-header"><h3 class="card-title mb-0"><i class="fas fa-truck mr-1 text-muted"></i> Filtros del reporte</h3></div>
+                        <form id="formulario-nuevo" onsubmit="event.preventDefault(); reportePdf();">
+                            <div class="card-body filtros-admin">
+                                <p class="seccion-form">Periodo</p>
+                                <div class="row">
+                                    <div class="col-sm-6 form-group mb-2">
+                                        <label for="fecha-desde">Desde <span class="text-danger">*</span></label>
+                                        <input type="date" class="form-control" id="fecha-desde">
+                                    </div>
+                                    <div class="col-sm-6 form-group mb-2">
+                                        <label for="fecha-hasta">Hasta <span class="text-danger">*</span></label>
+                                        <input type="date" class="form-control" id="fecha-hasta">
+                                    </div>
+                                </div>
+                                <div class="rapidos mb-3">
+                                    <span class="text-muted small mr-1">Rápido:</span>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('hoy')">Hoy</button>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('mes')">Este mes</button>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('mesAnterior')">Mes anterior</button>
+                                    <button type="button" class="btn btn-light border" onclick="rangoRapido('anio')">Este año</button>
+                                </div>
+
+                                <p class="seccion-form">Filtros</p>
+                                <div class="row">
+                                    <div class="col-12 form-group">
+                                        <label for="select-equipos">Equipo</label>
+                                        <select class="form-control" id="select-equipos">
+                                            <option value="0">TODOS</option>
+                                            @foreach($arrayEquipos as $dato)
+                                                <option value="{{ $dato->id }}">{{ $dato->nombre }}{{ $dato->placa ? ' — ' . $dato->placa : '' }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="col-sm-6 form-group">
+                                        <label for="select-distrito">Distrito</label>
+                                        <select class="form-control" id="select-distrito">
+                                            <option value="0">TODOS</option>
+                                            @foreach($arrayDistrito as $dato)
+                                                <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="col-sm-6 form-group">
+                                        <label for="select-fondos">Fondos</label>
+                                        <select class="form-control" id="select-fondos">
+                                            <option value="0">TODOS</option>
+                                            @foreach($arrayFondos as $dato)
+                                                <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="col-sm-6 form-group mb-0">
+                                        <label for="select-lugarllenado">Lugar de llenado</label>
+                                        <select class="form-control" id="select-lugarllenado">
+                                            <option value="0">TODOS</option>
+                                            @foreach($arrayLugarLLenado as $dato)
+                                                <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="card-footer">
+                                <button type="button" class="btn btn-light border" onclick="limpiar()"><i class="fas fa-eraser mr-1"></i> Limpiar</button>
+                                <button type="button" class="btn btn-success" onclick="reporteExcel()"><i class="fas fa-file-excel mr-1"></i> Generar Excel</button>
+                                <button type="submit" class="btn btn-danger"><i class="fas fa-file-pdf mr-1"></i> Generar PDF</button>
+                            </div>
+                        </form>
                     </div>
-                    <form id="formulario-nuevo">
-                        <div class="card-body">
-
-                            <div class="row">
-                                <div class="form-group">
-                                    <label>Desde</label>
-                                    <input type="date" class="form-control" id="fecha-desde">
-                                </div>
-                                <div class="form-group" style="margin-left: 15px">
-                                    <label>Hasta</label>
-                                    <input type="date" class="form-control" id="fecha-hasta">
-                                </div>
-                            </div>
-
-                            <div class="form-group" style="width: 50%">
-                                <label>Equipo</label>
-                                <select class="form-control" id="select-equipos">
-                                    <option value="0">TODOS</option>
-                                    @foreach($arrayEquipos as $dato)
-                                        <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-                            <div class="form-group" style="width: 50%">
-                                <label>Distrito</label>
-                                <select class="form-control" id="select-distrito">
-                                    <option value="0">TODOS</option>
-                                    @foreach($arrayDistrito as $dato)
-                                        <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-                            <div class="form-group" style="width: 50%">
-                                <label>Fondos</label>
-                                <select class="form-control" id="select-fondos">
-                                    <option value="0">TODOS</option>
-                                    @foreach($arrayFondos as $dato)
-                                        <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-                            <div class="form-group" style="width: 50%">
-                                <label>Lugar de Llenado</label>
-                                <select class="form-control" id="select-lugarllenado">
-                                    <option value="0">TODOS</option>
-                                    @foreach($arrayLugarLLenado as $dato)
-                                        <option value="{{ $dato->id }}">{{ $dato->nombre }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-
-                        </div>
-
-                        <div class="card-footer" style="float: right;">
-                            <button type="button" onclick="reportePdf()" class="btn"
-                                    style="margin-left: 15px; border-color: black; border-radius: 0.1px;">
-                                <img src="{{ asset('images/logopdf.png') }}" width="55px" height="55px">
-                                Generar PDF
-                            </button>
-                        </div>
-                    </form>
                 </div>
             </div>
         </div>
-    </div>
-</section>
+    </section>
+@stop
 
-@extends('backend.menus.footerjs')
-@section('archivos-js')
-
-    <script src="{{ asset('js/jquery.dataTables.js') }}" type="text/javascript"></script>
-    <script src="{{ asset('js/dataTables.bootstrap4.js') }}" type="text/javascript"></script>
+@section('js')
     <script src="{{ asset('js/toastr.min.js') }}" type="text/javascript"></script>
-    <script src="{{ asset('js/axios.min.js') }}" type="text/javascript"></script>
-    <script src="{{ asset('js/sweetalert2.all.min.js') }}"></script>
-    <script src="{{ asset('js/alertaPersonalizada.js') }}"></script>
     <script src="{{ asset('js/select2.min.js') }}" type="text/javascript"></script>
+    <script src="{{ asset('js/rango-fechas.js') }}?v={{ filemtime(public_path('js/rango-fechas.js')) }}"></script>
 
     <script>
         $(document).ready(function () {
             $('#select-equipos').select2({
                 theme: "bootstrap-5",
-                "language": {
-                    "noResults": function () {
-                        return "Búsqueda no encontrada";
-                    }
-                },
+                language: { noResults: function () { return "Búsqueda no encontrada"; } },
             });
         });
-    </script>
 
-    <script>
+        function limpiar() {
+            document.getElementById('formulario-nuevo').reset();
+            $('#select-equipos').val('0').trigger('change');
+        }
+
+        function parametros() {
+            return "/" + $('#fecha-desde').val()
+                + "/" + $('#fecha-hasta').val()
+                + "/" + $('#select-equipos').val()
+                + "/" + $('#select-distrito').val()
+                + "/" + $('#select-fondos').val()
+                + "/" + $('#select-lugarllenado').val();
+        }
+
         function reportePdf() {
-            var fechadesde   = document.getElementById('fecha-desde').value;
-            var fechahasta   = document.getElementById('fecha-hasta').value;
-            var equipo       = document.getElementById('select-equipos').value;
-            var distrito     = document.getElementById('select-distrito').value;
-            var fondos       = document.getElementById('select-fondos').value;
-            var lugarllenado = document.getElementById('select-lugarllenado').value;
+            if (!validarRango()) { return; }
+            window.open("{{ URL::to('admin/reportev2/generar/equipos') }}" + parametros());
+        }
 
-            if (fechadesde === '') {
-                toastr.error('Fecha desde es requerido');
-                return;
-            }
-
-            if (fechahasta === '') {
-                toastr.error('Fecha hasta es requerido');
-                return;
-            }
-
-            window.open("{{ URL::to('admin/reportev2/generar/equipos') }}"
-                + "/" + fechadesde
-                + "/" + fechahasta
-                + "/" + equipo
-                + "/" + distrito
-                + "/" + fondos
-                + "/" + lugarllenado);
+        function reporteExcel() {
+            if (!validarRango()) { return; }
+            window.location.href = "{{ URL::to('admin/reportev2/excel/equipos') }}" + parametros();
         }
     </script>
-
 @stop

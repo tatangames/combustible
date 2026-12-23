@@ -27,7 +27,7 @@ class ControlController extends Controller
             $ruta = 'no.permisos.index';
         }
 
-        return view('backend.index', compact( 'ruta', 'user'));
+        return redirect()->route($ruta);
     }
 
     public function indexSinPermiso(){

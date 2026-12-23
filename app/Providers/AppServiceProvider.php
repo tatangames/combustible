@@ -23,6 +23,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot()
     {
-        //
+        // Los PDF grandes (mpdf) superan el límite por defecto de PCRE (1,000,000)
+        ini_set('pcre.backtrack_limit', '50000000');
     }
 }

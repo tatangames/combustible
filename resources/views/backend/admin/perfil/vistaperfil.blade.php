@@ -1,10 +1,13 @@
-@extends('backend.menus.superior')
+@extends('backend.layouts.app')
 
-@section('content-admin-css')
-    <link href="{{ asset('css/adminlte.min.css') }}" type="text/css" rel="stylesheet" />
+@section('title', 'Editar Perfil')
+
+@section('css')
     <link href="{{ asset('css/dataTables.bootstrap4.css') }}" type="text/css" rel="stylesheet" />
     <link href="{{ asset('css/toastr.min.css') }}" type="text/css" rel="stylesheet" />
 @stop
+
+@section('content')
 
 <section class="content-header">
     <div class="container-fluid">
@@ -51,12 +54,41 @@
 
             </div>
 
+            <div class="col-md-6">
+                <div class="card card-gray-dark">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fas fa-envelope mr-2"></i>Correo de recuperación</h3>
+                    </div>
+                    <form onsubmit="event.preventDefault(); guardarCorreo();" novalidate>
+                        <div class="card-body">
+                            @unless($usuario->email)
+                                <div class="alert alert-warning py-2 mb-3" id="aviso-sin-correo">
+                                    <i class="fas fa-exclamation-triangle mr-1"></i>
+                                    Sin correo no podrá recuperar su contraseña si la olvida.
+                                </div>
+                            @endunless
+                            <div class="form-group">
+                                <label for="email">Correo</label>
+                                <input type="email" maxlength="150" class="form-control" id="email" value="{{ $usuario->email }}"
+                                       placeholder="nombre@dominio.com" autocomplete="email">
+                                <small class="form-text text-muted">Se usa para enviarle el enlace de "¿Olvidó su contraseña?". Déjelo vacío para quitarlo.</small>
+                            </div>
+                        </div>
+                        <div class="card-footer text-right">
+                            <button type="submit" class="btn btn-primary" id="btn-correo">
+                                <i class="fas fa-save mr-1"></i> Guardar correo
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
         </div>
     </div>
 </section>
 
-@extends('backend.menus.footerjs')
-@section('archivos-js')
+@stop
+@section('js')
 
     <script src="{{ asset('js/jquery.dataTables.js') }}" type="text/javascript"></script>
     <script src="{{ asset('js/dataTables.bootstrap4.js') }}" type="text/javascript"></script>
@@ -71,6 +103,37 @@
         function abrirModalAgregar(){
             document.getElementById("formulario-nuevo").reset();
             $('#modalAgregar').modal('show');
+        }
+
+        function guardarCorreo() {
+            var email = document.getElementById('email').value.trim();
+
+            if (email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                toastr.error('Correo no válido, ejemplo: nombre@dominio.com');
+                return;
+            }
+
+            var btn = document.getElementById('btn-correo');
+            btn.disabled = true;
+
+            let formData = new FormData();
+            formData.append('email', email);
+
+            axios.post(url+'/editar-perfil/correo', formData)
+                .then((response) => {
+                    if (response.data.success === 1) {
+                        toastr.success(response.data.email ? 'Correo guardado' : 'Correo quitado');
+                        document.getElementById('email').value = response.data.email;
+                        var aviso = document.getElementById('aviso-sin-correo');
+                        if (aviso) aviso.style.display = response.data.email ? 'none' : '';
+                    } else if (response.data.success === 2) {
+                        toastr.error('Ese correo ya está registrado en otro usuario');
+                    } else {
+                        toastr.error('Correo no válido');
+                    }
+                })
+                .catch(() => { toastr.error('No se pudo guardar el correo'); })
+                .finally(() => { btn.disabled = false; });
         }
 
         function actualizar(){

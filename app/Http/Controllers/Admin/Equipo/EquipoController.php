@@ -23,6 +23,17 @@ class EquipoController extends Controller
 
         $listado = Equipo::orderBy('nombre', 'ASC')->get();
 
+        // Facturas que usan cada equipo: sistema actual (facturacion.id_equipo)
+        // y sistema anterior (factura.equipo guarda el nombre como texto)
+        $usoActual = DB::table('facturacion')->select('id_equipo', DB::raw('count(*) as total'))
+            ->groupBy('id_equipo')->pluck('total', 'id_equipo');
+        $usoAnterior = DB::table('factura')->select('equipo', DB::raw('count(*) as total'))
+            ->groupBy('equipo')->pluck('total', 'equipo');
+
+        foreach ($listado as $dato) {
+            $dato->usos = (int) ($usoActual[$dato->id] ?? 0) + (int) ($usoAnterior[$dato->nombre] ?? 0);
+        }
+
         return view('backend.admin.configuracion.equipo.tablaequipo', compact('listado'));
     }
 
@@ -95,6 +106,24 @@ class EquipoController extends Controller
         }else{
             return ['success' => 2];
         }
+    }
+
+    // borrar: solo si el equipo no se ha usado en ninguna factura
+    public function borrarEquipo(Request $request){
+
+        $validar = Validator::make($request->all(), ['id' => 'required']);
+        if ($validar->fails()){ return ['success' => 0];}
+
+        $equipo = Equipo::where('id', $request->id)->first();
+        if (!$equipo) { return ['success' => 2]; }
+
+        $enUso = DB::table('facturacion')->where('id_equipo', $equipo->id)->exists()
+            || DB::table('factura')->where('equipo', $equipo->nombre)->exists();
+
+        if ($enUso) { return ['success' => 3]; }
+
+        $equipo->delete();
+        return ['success' => 1];
     }
 
 }

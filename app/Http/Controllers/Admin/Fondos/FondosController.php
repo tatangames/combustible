@@ -23,6 +23,15 @@ class FondosController extends Controller
     public function tablaTipoFondos(){
 
         $listado = TipoFondos::orderBy('nombre', 'ASC')->get();
+
+        // Facturas que usan cada fondo
+        $usos = DB::table('facturacion')->select('id_fondos', DB::raw('count(*) as total'))
+            ->groupBy('id_fondos')->pluck('total', 'id_fondos');
+
+        foreach ($listado as $dato) {
+            $dato->usos = (int) ($usos[$dato->id] ?? 0);
+        }
+
         return view('backend.admin.configuracion.fondos.tablafondos', compact('listado'));
     }
 
@@ -98,6 +107,24 @@ class FondosController extends Controller
 
 
 
+    // borrar: solo si el fondo no se ha usado en ninguna factura
+    public function borrarTipoFondos(Request $request){
+
+        $validar = Validator::make($request->all(), ['id' => 'required']);
+        if ($validar->fails()){ return ['success' => 0];}
+
+        $fondo = TipoFondos::where('id', $request->id)->first();
+        if (!$fondo) { return ['success' => 2]; }
+
+        if (DB::table('facturacion')->where('id_fondos', $fondo->id)->exists()) {
+            return ['success' => 3];
+        }
+
+        $fondo->delete();
+        return ['success' => 1];
+    }
+
+
     // ***************************** DISTRITOS  *************************************
 
 
@@ -108,6 +135,18 @@ class FondosController extends Controller
     public function tablaDistritos(){
 
         $listado = Distritos::orderBy('nombre', 'ASC')->get();
+
+        // Facturas y detalles de contrato que usan cada distrito
+        $facturas = DB::table('facturacion')->select('id_distrito', DB::raw('count(*) as total'))
+            ->groupBy('id_distrito')->pluck('total', 'id_distrito');
+        $contratos = DB::table('contratos_detalle')->select('id_distrito', DB::raw('count(*) as total'))
+            ->groupBy('id_distrito')->pluck('total', 'id_distrito');
+
+        foreach ($listado as $dato) {
+            $dato->facturas = (int) ($facturas[$dato->id] ?? 0);
+            $dato->contratos = (int) ($contratos[$dato->id] ?? 0);
+        }
+
         return view('backend.admin.configuracion.distritos.tabladistrito', compact('listado'));
     }
 
@@ -177,6 +216,24 @@ class FondosController extends Controller
         }else{
             return ['success' => 2];
         }
+    }
+
+    // borrar: solo si el distrito no se ha usado en facturas ni en contratos
+    public function borrarDistritos(Request $request){
+
+        $validar = Validator::make($request->all(), ['id' => 'required']);
+        if ($validar->fails()){ return ['success' => 0];}
+
+        $distrito = Distritos::where('id', $request->id)->first();
+        if (!$distrito) { return ['success' => 2]; }
+
+        $enUso = DB::table('facturacion')->where('id_distrito', $distrito->id)->exists()
+            || DB::table('contratos_detalle')->where('id_distrito', $distrito->id)->exists();
+
+        if ($enUso) { return ['success' => 3]; }
+
+        $distrito->delete();
+        return ['success' => 1];
     }
 
 }
